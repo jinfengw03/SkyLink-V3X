@@ -12,6 +12,7 @@ import random
 import sys
 import json
 import time
+from datetime import datetime
 from random import shuffle
 from omegaconf import OmegaConf
 from omegaconf.listconfig import ListConfig
@@ -25,7 +26,9 @@ from agents.vehicle_manager import VehicleManager
 from agents.drone_manager import DroneManager
 from agents.rsu_manager import RSUManager
 # from opencda.core.common.cav_world import CavWorld
-from skylink_v2x.core.communication_manager.communication_manager import CommunicationManager
+from communication.communication_manager import CommunicationManager
+from data_collection.data_collector import DataCollector
+from data_collection.data_logger import DataLogger
 from skylink_v2x.core.evaluation_stack.evaluation_manager import EvaluationManager
 from utils.utils import \
     convert_carla_to_airsim, convert_airsim_to_carla, convert_airsim_quaternion_to_carla_rotation, load_customized_world
@@ -154,7 +157,24 @@ class ScenarioManager:
         self.cav_world = cav_world
         self.carla_map = self.carla_world.get_map()
         self.apply_ml = apply_ml
-        self.comm_manager = CommunicationManager(scenario_params['communication'], scenario_config=scenario_params)
+        
+        # Initialize communication manager (for V2X simulation)
+        self.comm_manager = CommunicationManager(scenario_params['communication'])
+        
+        # Initialize data collector and logger (for data recording)
+        comm_config = scenario_params.get('communication', {})
+        enable_recording = getattr(comm_config, 'enable_recording', False)
+        data_logger_config = getattr(comm_config, 'data_logger', None)
+        
+        self.data_collector = DataCollector() if enable_recording else None
+        self.data_logger = None
+        
+        if enable_recording and data_logger_config is not None:
+            self.start_time = datetime.now().strftime('%Y_%m_%d_%H_%M_%S')
+            self.data_logger = DataLogger(data_logger_config, scenario_params, self.start_time)
+            self.log_timestep = 0
+            self.save_freq = getattr(comm_config, 'save_freq', 1)
+        
         self.eval_manager = EvaluationManager(self.carla_world, config=eval_config)
         self.init_drone()
         
@@ -211,6 +231,11 @@ class ScenarioManager:
             if agent_config.name in self.agent_dict:
                 raise ValueError(f"Duplicated agent name: {agent_config.name}.")
             self.agent_dict[agent_config.name] = agent_manager
+            
+            # Register agent with data collector if recording is enabled
+            if self.data_collector is not None:
+                self.data_collector.register_agent(agent_manager.get_id(), agent_manager.type)
+        
         return self.agent_dict
             
     def create_vehicle_manager(self, agent_config):
@@ -832,10 +857,14 @@ class ScenarioManager:
             self.eval_manager.eval_timestamp()
             self.eval_manager.tick()
         
-        if hasattr(self, 'comm_manager'):
-            self.comm_manager.tick()
-            
-            
+        # Data logging (if enabled and at correct frequency)
+        if self.data_logger is not None and self.timestamp % self.save_freq == 0:
+            for agent_id in self.data_collector.get_all_agents():
+                self.data_logger.set_path(self.start_time, agent_id, self.log_timestep)
+                agent_buffer = self.data_collector.get_agent_buffer(agent_id)
+                self.data_logger.save_agent_data(agent_id, agent_buffer)
+            self.log_timestep += 1
+        
         self.timestamp += 1
         
     def sync_drone_pos(self):
@@ -861,8 +890,30 @@ class ScenarioManager:
         #############################
         
         for agent in self.agent_dict.values():
-            agent.update_localization()
-            agent.update_perception()
+            loc_data = agent.update_localization()
+            perc_data = agent.update_perception()
+            
+            # Update comm manager with agent position (for range checking)
+            if hasattr(self, 'comm_manager') and loc_data is not None:
+                self.comm_manager.update_agent_state(
+                    agent.get_id(),
+                    loc_data.get('position'),
+                    loc_data.get('velocity')
+                )
+            
+            # Broadcast to V2X network (for other agents)
+            if hasattr(self, 'comm_manager'):
+                if loc_data is not None:
+                    self.comm_manager.broadcast_localization(agent.get_id(), loc_data)
+                if perc_data is not None:
+                    self.comm_manager.broadcast_perception(agent.get_id(), perc_data)
+            
+            # Record for data logging (independent of V2X)
+            if self.data_collector is not None:
+                if loc_data is not None:
+                    self.data_collector.record_localization(agent.get_id(), loc_data)
+                if perc_data is not None:
+                    self.data_collector.record_perception(agent.get_id(), perc_data)
             
         if hasattr(self, 'comm_manager'):
             self.comm_manager.sync_localization()
@@ -884,8 +935,16 @@ class ScenarioManager:
         ###########
         
         for agent in self.agent_dict.values():
-            agent.update_mapping(localization_data=localization_outputs, 
-                                 perception_data=perception_outputs)
+            map_data = agent.update_mapping(localization_data=localization_outputs, 
+                                           perception_data=perception_outputs)
+            
+            # Broadcast mapping to V2X network
+            if hasattr(self, 'comm_manager') and map_data is not None:
+                self.comm_manager.broadcast_mapping(agent.get_id(), map_data)
+            
+            # Record for data logging
+            if self.data_collector is not None and map_data is not None:
+                self.data_collector.record_mapping(agent.get_id(), map_data)
             
         if hasattr(self, 'comm_manager'):
             self.comm_manager.sync_mapping()
@@ -900,9 +959,17 @@ class ScenarioManager:
         ############
         
         for agent in self.agent_dict.values():
-            agent.update_planning(localization_data=localization_outputs, 
-                                  perception_data=perception_outputs,
-                                  mapping_data=mapping_outputs)
+            plan_data = agent.update_planning(localization_data=localization_outputs, 
+                                             perception_data=perception_outputs,
+                                             mapping_data=mapping_outputs)
+            
+            # Broadcast planning to V2X network
+            if hasattr(self, 'comm_manager') and plan_data is not None:
+                self.comm_manager.broadcast_planning(agent.get_id(), plan_data)
+            
+            # Record for data logging
+            if self.data_collector is not None and plan_data is not None:
+                self.data_collector.record_planning(agent.get_id(), plan_data)
             
         if hasattr(self, 'comm_manager'):
             self.comm_manager.sync_planning()
@@ -917,22 +984,19 @@ class ScenarioManager:
         ###########
         
         for agent in self.agent_dict.values():
-            control_signal = agent.update_control(localization_data=localization_outputs,
-                                                  planning_outputs=planning_outputs)
+            control_data = agent.update_control(localization_data=localization_outputs,
+                                               planning_outputs=planning_outputs)
             
+            # Broadcast control to V2X network
+            if hasattr(self, 'comm_manager') and control_data is not None:
+                self.comm_manager.broadcast_control(agent.get_id(), control_data)
+            
+            # Record for data logging
+            if self.data_collector is not None and control_data is not None:
+                self.data_collector.record_control(agent.get_id(), control_data)
+        
         for agent in self.agent_dict.values():
             agent.update_safety()
-            
-        
-        # @TODO seem to be duplicated with the tick function. Consider deleting it after testing.
-        self.comm_manager.tick()
-        
-    def log(self):
-        """
-        Log the simulation data.
-        """
-        for agent in self.agent_dict.values():
-            agent.log()
 
     def destroyActors(self):
         """
@@ -960,6 +1024,13 @@ class ScenarioManager:
         try:
             if hasattr(self, 'comm_manager'):
                 self.comm_manager.clear_resources()
+        except:
+            pass
+        
+        # Clean up the data collector
+        try:
+            if hasattr(self, 'data_collector') and self.data_collector is not None:
+                self.data_collector.clear_all()
         except:
             pass
 

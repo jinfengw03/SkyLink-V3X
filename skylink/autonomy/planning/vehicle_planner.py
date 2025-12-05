@@ -18,7 +18,7 @@ from skylink_v2x.utils import dis_3d
 from skylink_v2x.core.autonomy_stack.planning.core.common_utils import (
     get_vehicle_speed, compute_distance, distance_to_vehicle
 )
-from agents.navigation.behavior_agent import BehaviorAgent
+from behavior_agent import BehaviorAgent
 
 
 class VehiclePlanner:
