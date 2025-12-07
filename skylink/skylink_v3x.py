@@ -39,8 +39,8 @@ sys.path.append("/home/jinfengwang/Downloads/CARLA_0.9.15/PythonAPI/carla")
 sys.path.append("/home/jinfengwang/Downloads/CARLA_0.9.15/PythonAPI/carla/agents")
 
 
-from skylink_v2x.scenario_manager.leaderboard.leaderboard.utils.statistics_manager import StatisticsManager
-from skylink_v2x.scenario_manager.leaderboard.leaderboard.leaderboard_evaluator_parameter import LeaderboardEvaluator, check_log_file
+from route_evaluation.utils.statistics_manager import StatisticsManager
+from route_evaluation.route_evaluator.route_evaluator import RouteEvaluator, check_log_file
 from omegaconf import OmegaConf
 
 
@@ -162,13 +162,13 @@ def main():
         statistics_manager_all.append(statistics_manager)
 
     try:
-        leaderboard_evaluator = LeaderboardEvaluator(arguments, statistics_manager_all)
-        leaderboard_evaluator.run(arguments)
+        route_evaluator = RouteEvaluator(arguments, statistics_manager_all)
+        route_evaluator.run(arguments)
 
     except Exception as e:
         traceback.print_exc()
     finally:
-        del leaderboard_evaluator
+        del route_evaluator
 
 
 if __name__ == '__main__':
