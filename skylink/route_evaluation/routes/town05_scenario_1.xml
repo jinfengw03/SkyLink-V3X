@@ -1,0 +1,48 @@
+<routes>
+    <route id="1" town="Town05">
+        <weather    
+            cloudiness="20" 
+            precipitation="0" 
+            precipitation_deposits="0" 
+            wind_intensity="15" 
+            sun_azimuth_angle="90" 
+            sun_altitude_angle="60" 
+            wetness="10" 
+            fog_distance="300" 
+            fog_density="5" 
+            fog_falloff="1.2"/>
+        <vehicles>
+            <vehicle id="1">
+                <waypoint x="-81.502739" y="6.247719" z="0.000" yaw="359.860535" pitch="360.000000" roll="0.000000"/>
+                <waypoint x="-50.653111" y="48.989353" z="0.055" yaw="90.379295" pitch="0.000000" roll="0.000000"/>
+            </vehicle>
+            <vehicle id="2">
+                <speed kmh="80"/>
+                <waypoint x="-54.778347" y="-53.102108" z="0.055" yaw="89.662506" pitch="0.000000" roll="0.000000"/>
+                <waypoint x="-54.257000" y="64.669945" z="0.055" yaw="90.379295" pitch="0.000000" roll="0.000000"/>
+            </vehicle>
+            <vehicle id="S1" parked="true" blueprint="vehicle.carlamotors.carlacola">
+                <!-- Nose over the zebra a bit: small forward shift along lane, yaw aligned to ~90deg -->
+                <waypoint x="-63.466499" y="2.703807" z="0.000" yaw="359.860535" pitch="360.000000" roll="0.000000"/>
+            </vehicle>
+            <vehicle id="S2" parked="true" blueprint="vehicle.carlamotors.carlacola">
+                <waypoint x="-73.035049" y="2.727098" z="0.000" yaw="359.860535" pitch="360.000000" roll="0.000000"/>
+            </vehicle>
+            <vehicle id="S3" parked="true">
+                <waypoint x="-81.069427" y="2.746654" z="0.000" yaw="359.860535" pitch="360.000000" roll="0.000000"/>
+            </vehicle>
+            <vehicle id="S4" parked="true">
+                <waypoint x="-87.371964" y="2.761995" z="0.000" yaw="359.860535" pitch="360.000000" roll="0.000000"/>
+            </vehicle>
+
+        </vehicles>
+        
+        <drones>
+            <drone id="1" mode="hover">
+                <waypoint x="-52.146751" y="-0.320872" z="58.599" yaw="-0.230591" pitch="-88.957878" roll="0.000260"/>
+            </drone>
+        </drones>
+    <rsus/>
+    <drones/>
+    </route>
+</routes>

@@ -1,0 +1,55 @@
+<routes>
+    <route id="1" town="Town03">
+        <weather    
+            cloudiness="20" 
+            precipitation="0" 
+            precipitation_deposits="0" 
+            wind_intensity="15" 
+            sun_azimuth_angle="90" 
+            sun_altitude_angle="60" 
+            wetness="10" 
+            fog_distance="300" 
+            fog_density="5" 
+            fog_falloff="1.2"/>
+        <vehicles>
+            <vehicle id="1">
+                <waypoint x="7.425009" y="-178.477295" z="0.000" yaw="-88.586456" pitch="0.000000" roll="0.000000"/>
+                <waypoint x="-15.012492" y="-204.883667" z="0.000" yaw="-178.560440" pitch="0.000000" roll="0.000000"/>
+            </vehicle>
+            <vehicle id="2">
+                <speed kmh="80"/>
+                <waypoint x="-31.979166" y="-198.307831" z="0.000" yaw="1.439560" pitch="360.000000" roll="0.000000"/>
+                <waypoint x="29.855970" y="-196.753906" z="0.000" yaw="1.439560" pitch="360.000000" roll="0.000000"/>
+            </vehicle>
+            <vehicle id="3" blueprint="vehicle.carlamotors.firetruck">
+                <!-- Nose over the zebra a bit: small forward shift along lane, yaw aligned to ~90deg -->
+                <waypoint x="-6.004953" y="-193.088715" z="0.000" yaw="32.691895" pitch="360.000000" roll="0.000000"/>
+                <waypoint x="1.726238" y="-196.847107" z="57.974" yaw="1.339315" pitch="-88.999649" roll="-0.000214"/>
+            </vehicle>
+            <vehicle id="4" blueprint="vehicle.carlamotors.carlacola">
+                <speed kmh="0"/>
+                <waypoint x="-17.411921" y="-194.440643" z="0.000" yaw="1.439560" pitch="360.000000" roll="0.000000"/>
+                <!-- <waypoint x="1.726238" y="-196.847107" z="57.974" yaw="1.339315" pitch="-88.999649" roll="-0.000214"/> -->
+            </vehicle>
+            <vehicle id="5" blueprint="vehicle.carlamotors.carlacola">
+                <speed kmh="0"/>
+                <waypoint x="-26.986954" y="-194.681274" z="0.000" yaw="1.439560" pitch="360.000000" roll="0.000000"/>
+                <!-- <waypoint x="1.726238" y="-196.847107" z="57.974" yaw="1.339315" pitch="-88.999649" roll="-0.000214"/>  -->
+            </vehicle>
+            <vehicle id="6" >
+                <speed kmh="0"/>
+                <waypoint x="-34.991024" y="-194.844360" z="0.000" yaw="1.439560" pitch="360.000000" roll="0.000000"/>
+                <!-- <waypoint x="1.726238" y="-196.847107" z="57.974" yaw="1.339315" pitch="-88.999649" roll="-0.000214"/> -->
+            </vehicle>
+
+        </vehicles>
+        
+        <drones>
+            <drone id="1" mode="hover">
+                <waypoint x="1.726238" y="-196.847107" z="57.974" yaw="1.339315" pitch="-88.999649" roll="-0.000214"/>
+            </drone>
+        </drones>
+    <rsus/>
+    <drones/>
+    </route>
+</routes>

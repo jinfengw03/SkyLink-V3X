@@ -1,0 +1,46 @@
+<routes>
+    <route id="1" town="Town03">
+        <weather    
+            cloudiness="20" 
+            precipitation="0" 
+            precipitation_deposits="0" 
+            wind_intensity="15" 
+            sun_azimuth_angle="90" 
+            sun_altitude_angle="60" 
+            wetness="10" 
+            fog_distance="300" 
+            fog_density="5" 
+            fog_falloff="1.2"/>
+        <vehicles>
+            <vehicle id="1">
+                <waypoint x="2.141156" y="155.534378" z="0.000" yaw="269.637451" pitch="360.000000" roll="0.000000"/>
+                <waypoint x="-15.966828" y="130.834427" z="0.000" yaw="179.727844" pitch="360.000000" roll="0.000000"/>
+            </vehicle>
+            <vehicle id="2">
+                <speed kmh="80"/>
+                <waypoint x="-9.803185" y="85.347214" z="0.000" yaw="89.637459" pitch="0.000000" roll="0.000000"/>
+                <waypoint x="-9.380006" y="152.226395" z="0.000" yaw="89.637459" pitch="0.000000" roll="0.000000"/>
+            </vehicle>
+            <!-- <vehicle id='S1' parked="true" blueprint="vehicle.carlamotors.firetruck">
+                <waypoint x="-4.457357" y="127.990219" z="0.000" yaw="57.892258" pitch="0.000000" roll="0.000000"/>
+            </vehicle> -->
+            <vehicle id='S2' parked="true" blueprint="vehicle.carlamotors.firetruck">
+                <waypoint x="-6.117494" y="120.682732" z="0.000" yaw="89.637459" pitch="0.000000" roll="0.000000"/>
+            </vehicle>
+            <vehicle id='S3' parked="true">
+                <waypoint x="-6.200217" y="107.609100" z="0.000" yaw="89.637459" pitch="0.000000" roll="0.000000"/>
+            </vehicle>
+            <vehicle id='S4' parked="true">
+                <waypoint x="-6.293569" y="92.855728" z="0.000" yaw="89.637459" pitch="0.000000" roll="0.000000"/>
+            </vehicle>
+        </vehicles>
+        
+        <drones>
+            <drone id="1" mode="hover">
+                <waypoint x="-0.852644" y="130.479630" z="73.768" yaw="89.593536" pitch="-88.997696" roll="0.003807"/>
+            </drone>
+        </drones>
+    <rsus/>
+    <drones/>
+    </route>
+</routes>
