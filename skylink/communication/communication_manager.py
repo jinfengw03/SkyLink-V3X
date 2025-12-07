@@ -29,8 +29,8 @@ class CommunicationManager:
     - Route messages between agents
     
     Does NOT handle:
-    - Data logging (that's DataCollector's job)
-    - Agent's own data retrieval (agents should store internally)
+    - Data logging 
+    - Agent's own data retrieval 
     """
     
     def __init__(self, comm_config):

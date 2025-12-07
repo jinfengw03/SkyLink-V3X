@@ -5,7 +5,8 @@ from scipy.spatial.transform import Rotation as R
 import math
 import carla
 import airsim
-
+import os
+import sys
 CONFIG_PATH = 'skylink_v2x/skylink_configs/config.yaml'
 
 def read_yaml(yaml_path: str) -> DictConfig:
