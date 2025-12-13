@@ -12,7 +12,7 @@ import numpy as np
 from matplotlib.path import Path
 from shapely.geometry import Polygon
 
-from skylink_v2x.carla_helper import OBJECT_CONFIG
+from skylink.scenarios_orchestration.carla_helper import OBJECT_CONFIG
 from autonomy.mapping.helpers.coordinate_transforms import (
     lateral_shift, list_loc2array, list_wpt2array, world_to_sensor, cv2_subpixel
 )
@@ -54,6 +54,7 @@ class MapManager:
             'lanes': {'ids': [], 'bounds': np.empty((0, 2, 2))},
             'crosswalks': {}
         }
+        self._latest_map = None
 
         # Check for online mapping flag
         if hasattr(config, 'online_mapping'):
@@ -110,6 +111,7 @@ class MapManager:
             'static_lane': self.static_lane,
             'static_road': self.static_road,
         }
+        self._latest_map = current_map
         self._comm_manager.buffer_mapping(self.agent_id, current_map)
         self.clean()
         
@@ -127,6 +129,10 @@ class MapManager:
         self.dynamic_bev = None
         self.vis_bev = None
         self.dynamic_bev_layers = None
+        # Keep _latest_map until next update so loggers can read it
+
+    def get_state(self):
+        return self._latest_map
 
 
     def update_info(self, 

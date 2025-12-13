@@ -24,7 +24,9 @@ communication:
   data_buffer_size: 10
   clear_frequency: 20
   data_logger:
-    data_path: /home/jinfengwang/SkyLink-V2X/skylink_data/leaderboard
+    data_path: /home/jinfengwang/SkyLink-V3X/dataset/
+    use_save_path_root: true   # when true, logs will live under the per-run SAVE_PATH instead of the global path
+    subdir: ""                 # optional subfolder name under save_path_root to keep logs tidy (empty = reuse route folder)
   save_feq: 4 # how often to save the data   fixed_delta_seconds * save_feq = 0.1s (10Hz)
 
 # Basic parameters of the vehicles
@@ -32,45 +34,45 @@ agent_base:
   vehicle:
     autonomy_option: carla # options: carla, rule_based
     perception:
-      base: skylink_v2x/core/autonomy_stack/config_files/perception/vehicle_base.yaml
+      base: skylink/autonomy/config_files/perception/vehicle_base.yaml
     localization:
-      base: skylink_v2x/core/autonomy_stack/config_files/localization/vehicle_base.yaml
+      base: skylink/autonomy/config_files/localization/vehicle_base.yaml
     mapping:
-      base: skylink_v2x/core/autonomy_stack/config_files/mapping/vehicle_base.yaml
+      base: skylink/autonomy/config_files/mapping/vehicle_base.yaml
     planning:
-      base: skylink_v2x/core/autonomy_stack/config_files/planning/vehicle_base.yaml
+      base: skylink/autonomy/config_files/planning/vehicle_base.yaml
     control:
-      base: skylink_v2x/core/autonomy_stack/config_files/control/vehicle_base.yaml
+      base: skylink/autonomy/config_files/control/vehicle_base.yaml
     safety:
-      base: skylink_v2x/core/autonomy_stack/config_files/safety/vehicle_base.yaml
+      base: skylink/autonomy/config_files/safety/vehicle_base.yaml
     v2x:
       communication_range: 200
 
   drone:
     perception:
-      base: skylink_v2x/core/autonomy_stack/config_files/perception/drone_base.yaml
+      base: skylink/autonomy/config_files/perception/drone_base.yaml
     localization:
-      base: skylink_v2x/core/autonomy_stack/config_files/localization/drone_base.yaml
+      base: skylink/autonomy/config_files/localization/drone_base.yaml
     mapping:
-      base: skylink_v2x/core/autonomy_stack/config_files/mapping/drone_base.yaml
+      base: skylink/autonomy/config_files/mapping/drone_base.yaml
     planning:
-      base: skylink_v2x/core/autonomy_stack/config_files/planning/drone_base.yaml
+      base: skylink/autonomy/config_files/planning/drone_base.yaml
     control:
-      base: skylink_v2x/core/autonomy_stack/config_files/control/drone_base.yaml
+      base: skylink/autonomy/config_files/control/drone_base.yaml
     v2x:
       communication_range: 200
 
   rsu:
     perception:
-      base: skylink_v2x/core/autonomy_stack/config_files/perception/rsu_base.yaml
+      base: skylink/autonomy/config_files/perception/rsu_base.yaml
     localization:
-      base: skylink_v2x/core/autonomy_stack/config_files/localization/rsu_base.yaml
+      base: skylink/autonomy/config_files/localization/rsu_base.yaml
     mapping:
-      base: skylink_v2x/core/autonomy_stack/config_files/mapping/rsu_base.yaml
+      base: skylink/autonomy/config_files/mapping/rsu_base.yaml
     planning:
-      base: skylink_v2x/core/autonomy_stack/config_files/planning/rsu_base.yaml
+      base: skylink/autonomy/config_files/planning/rsu_base.yaml
     control:
-      base: skylink_v2x/core/autonomy_stack/config_files/control/rsu_base.yaml
+      base: skylink/autonomy/config_files/control/rsu_base.yaml
     v2x:
       communication_range: 200
       

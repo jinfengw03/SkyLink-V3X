@@ -2,7 +2,7 @@ import yaml
 from dataclasses import dataclass
 from enum import Enum
 from typing import List, Dict
-from skylink_v2x.utils import read_yaml, CONFIG_PATH
+from utils import read_yaml, CONFIG_PATH
 
 @dataclass
 class ClassConfig:

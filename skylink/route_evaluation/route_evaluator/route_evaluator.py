@@ -43,11 +43,11 @@ from srunner.scenariomanager.watchdog import Watchdog
 from srunner.scenariomanager.carla_data_provider import CarlaDataProvider
 
 from scenarios_orchestration.scenario_manager import ScenarioManager
-from skylink_v2x.scenario_manager.route_scenario_leaderboard import RouteScenarioLeaderboard
-from envs.sensor_interface import SensorInterface, SensorConfigurationInvalid
+from skylink.scenarios_orchestration.scenario import Scenario
+from ..envs.sensor_interface import SensorInterface, SensorConfigurationInvalid
 from autoagents.agent_wrapper import  AgentWrapper, AgentError
-from utils.statistics_manager import StatisticsManager
-from utils.route_indexer import RouteIndexer
+from skylink.route_evaluation.utils.statistics_manager import StatisticsManager
+from skylink.route_evaluation.utils.route_indexer import RouteIndexer
 from omegaconf import OmegaConf
 
 def check_log_file(file_path, target_string):
@@ -471,7 +471,7 @@ class RouteEvaluator(object):
             args.scene_dict['communication']['enable_recording'] = args.record_airv2x
             config.comm_config = args.scene_dict['communication']
             self_id = None  # TODO: self_id is only used for safety evaluation, implement this functionality later
-            scenario = RouteScenarioLeaderboard(world=self.world, config=config, debug_mode=args.debug, \
+            scenario = Scenario(world=self.world, config=config, debug_mode=args.debug, \
                     ego_vehicles_num=self.ego_vehicles_num, log_dir=log_dir,scenario_parameter=scenario_parameter,
                     self_id=self_id)
 
@@ -488,7 +488,7 @@ class RouteEvaluator(object):
 
             # If the requested ego count mismatches the actual, adapt to avoid index errors
             if actual_ego_count != self.ego_vehicles_num:
-                print(f"[RouteScenarioLeaderboard] Adjusting ego count from {self.ego_vehicles_num} to {actual_ego_count} based on route/config")
+                print(f"[Scenario] Adjusting ego count from {self.ego_vehicles_num} to {actual_ego_count} based on route/config")
                 self.ego_vehicles_num = actual_ego_count
 
             # Bind scenarios to statistics managers for available egos only

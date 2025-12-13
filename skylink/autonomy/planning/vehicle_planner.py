@@ -9,7 +9,7 @@ import carla
 import airsim
 
 
-from behavior_agent import BehaviorAgent
+from agents.navigation.behavior_agent import BehaviorAgent
 
 
 class VehiclePlanner:

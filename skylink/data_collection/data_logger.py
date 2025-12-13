@@ -27,7 +27,7 @@ from skylink_v2x.utils import velocity_to_speed_3d
 from .utils import (
     get_position_list, save_yaml, get_extent_list
 )
-from skylink_v2x.carla_helper import OBJECT_CONFIG
+from skylink.scenarios_orchestration.carla_helper import OBJECT_CONFIG
 from omegaconf import OmegaConf
 import json
 import pickle
@@ -89,8 +89,18 @@ class DataLogger:
         scene_folder = os.path.join(self.logger_config['data_path'], 
                                    start_time, 
                                    f"timestamp_{timestamp:06d}")
-        save_folder = os.path.join(scene_folder,
-                                   f"agent_{agent_id:06d}")
+
+        try:
+            agent_num = int(agent_id)
+        except (TypeError, ValueError):
+            raise ValueError(
+                "DataLogger expects numeric agent IDs so folders follow the legacy "
+                "agent_000123 pattern; got %r" % (agent_id,)
+            )
+
+        folder_name = f"agent_{agent_num:06d}"
+
+        save_folder = os.path.join(scene_folder, folder_name)
         if not os.path.exists(save_folder):
             os.makedirs(save_folder)
         self.save_folder = save_folder

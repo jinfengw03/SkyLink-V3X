@@ -70,4 +70,19 @@ class AgentManager(ABC):
         
     def get_comm_range(self):
         return self._comm_range
+
+    def get_state(self):
+        """Default empty state snapshot for logging.
+
+        Subclasses should override this to provide real data, but having a
+        default ensures logging code can safely call get_state() on any
+        AgentManager-derived object.
+        """
+        return {
+            "localization": None,
+            "perception": None,
+            "mapping": None,
+            "planning": None,
+            "control": None,
+        }
     

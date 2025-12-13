@@ -6,7 +6,7 @@ from .dynamic_manager import DynamicManager
 from autonomy.perception.perception_manager import VehiclePerceptionManager
 from autonomy.safety.safety_manager import VehicleSafetyManager
 from autonomy.planning.behavior_agent import BehaviorAgent as VehiclePlanningManager
-from autonomy.planning.vehicle_planner import VehiclePlanner as VehiclePlanningManager
+#from autonomy.planning.vehicle_planner import VehiclePlanner as VehiclePlanningManager
 from autonomy.actuation.control_manager import ControlManager as VehicleController
 from autonomy.mapping.map_manager import MapManager
 from autonomy.localization.localization_manager import VehicleLocalizationManager
@@ -14,7 +14,7 @@ from autonomy.perception.vehicle_type_classifier import (
     get_vehicle_type_from_blueprint, 
     get_sensor_config_path
 )
-from utils.utils import read_yaml, velocity_to_speed_2d, velocity_to_speed_3d
+from skylink.utils.utils import read_yaml, velocity_to_speed_2d, velocity_to_speed_3d
 import os
 
 class VehicleManager(DynamicManager):
@@ -245,6 +245,72 @@ class VehicleManager(DynamicManager):
         except Exception:
             self._constant_speed_kmh = None
         return self._constant_speed_kmh
+
+    def get_state(self):
+        """Return a lightweight snapshot of this vehicle's state for logging.
+
+        The structure is compatible with DataCollector expectations.
+        """
+        state = {}
+
+        # Localization: position and velocity
+        try:
+            loc_data = self.localizer.get_state() if hasattr(self.localizer, "get_state") else None
+            if loc_data is None:
+                # Fallback: direct from vehicle if helper not available
+                pos = self.vehicle.get_transform().location
+                vel = self.vehicle.get_velocity()
+                loc_data = {
+                    self.agent_id: {
+                        "position": pos,
+                        "velocity": vel,
+                    }
+                }
+            state["localization"] = loc_data
+        except Exception:
+            state["localization"] = None
+
+        # Perception: detected objects / sensor outputs
+        try:
+            if hasattr(self.perception_manager, "get_state"):
+                perc = self.perception_manager.get_state()
+            else:
+                perc = None
+            state["perception"] = perc
+        except Exception:
+            state["perception"] = None
+
+        # Mapping
+        try:
+            if hasattr(self.map_manager, "get_state"):
+                mapping = self.map_manager.get_state()
+            else:
+                mapping = None
+            state["mapping"] = mapping
+        except Exception:
+            state["mapping"] = None
+
+        # Planning
+        try:
+            if hasattr(self.planner, "get_state"):
+                planning = self.planner.get_state()
+            else:
+                planning = None
+            state["planning"] = planning
+        except Exception:
+            state["planning"] = None
+
+        # Control
+        try:
+            if hasattr(self.controller, "get_state"):
+                control = self.controller.get_state()
+            else:
+                control = None
+            state["control"] = control
+        except Exception:
+            state["control"] = None
+
+        return state
 
             
 

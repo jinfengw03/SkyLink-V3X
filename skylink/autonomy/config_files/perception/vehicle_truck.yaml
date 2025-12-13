@@ -1,0 +1,41 @@
+sensors:
+  camera:
+    - name: "front_camera"
+      fov: 110.0
+      resolution: [1280, 720]  # [image_size_x, image_size_y]
+      pos: [3.5, 0.0, 2.0, 0, 0, 0]  # Trucks: much longer, sensors on top of cab
+    - name: "front_left_camera"
+      fov: 110.0
+      resolution: [1280, 720]
+      pos: [1.0, -1.0, 2.5, 0, -60.0, 0]
+    - name: "front_right_camera"
+      fov: 110.0
+      resolution: [1280, 720]
+      pos: [1.0, 1.0, 2.5, 0, 60.0, 0]
+    - name: "rear_camera"
+      fov: 110.0
+      resolution: [1280, 720]
+      pos: [-4.5, 0.0, 2.0, 0, 180, 0]  # Trucks are ~8-9m long, rear is far back
+    - name: "rear_left_camera"
+      fov: 110.0
+      resolution: [1280, 720]
+      pos: [-1.5, -1.0, 2.5, 0, -120, 0]
+    - name: "rear_right_camera"
+      fov: 110.0
+      resolution: [1280, 720]
+      pos: [-1.5, 1.0, 2.5, 0, 120, 0]
+  lidar:
+    - name: "lidar"
+      pos: [0.0, 0, 3.2, 0, 0, 0]  # High on cab roof: ~3.2m for truck height
+      channels: 64
+      range: 200
+      points_per_second: 600000
+      rotation_frequency: 20  # the simulation is 20 fps
+      upper_fov: 10.0
+      lower_fov: -38.0
+      dropoff_general_rate: 0.0
+      dropoff_intensity_limit: 0.0
+      dropoff_zero_intensity: 0.0
+      noise_stddev: 0.0
+detection: "gt"
+detection_model_config: null

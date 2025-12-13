@@ -14,8 +14,8 @@ from enum import Enum
 import carla
 from srunner.scenariomanager.timer import GameTime
 
-from leaderboard.utils.route_manipulation import downsample_route
-from leaderboard.envs.sensor_interface import SensorInterface
+from route_evaluation.utils.route_manipulation import downsample_route
+from route_evaluation.envs.sensor_interface import SensorInterface
 from srunner.scenariomanager.carla_data_provider import CarlaDataProvider
 
 import time

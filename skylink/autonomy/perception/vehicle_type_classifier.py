@@ -122,13 +122,13 @@ def get_sensor_config_path(vehicle_type: str) -> str:
         str: Relative path to the sensor config file
     """
     config_map = {
-        'compact_car': 'skylink_v2x/core/autonomy_stack/config_files/perception/vehicle_compact_car.yaml',
-        'van': 'skylink_v2x/core/autonomy_stack/config_files/perception/vehicle_van.yaml',
-        'truck': 'skylink_v2x/core/autonomy_stack/config_files/perception/vehicle_truck.yaml',
-        'bus': 'skylink_v2x/core/autonomy_stack/config_files/perception/vehicle_bus.yaml',
-        'motorcycle': 'skylink_v2x/core/autonomy_stack/config_files/perception/vehicle_motorcycle.yaml',
-        'bicycle': 'skylink_v2x/core/autonomy_stack/config_files/perception/vehicle_bicycle.yaml',
-        'default': 'skylink_v2x/core/autonomy_stack/config_files/perception/vehicle_base.yaml',
+        'compact_car': 'SkyLink-V3X/skylink/autonomy/config_files/perception/vehicle_compact_car.yaml',
+        'van': 'SkyLink-V3X/skylink/autonomy/config_files/perception/vehicle_van.yaml',
+        'truck': 'SkyLink-V3X/skylink/autonomy/config_files/perception/vehicle_truck.yaml',
+        'bus': 'SkyLink-V3X/skylink/autonomy/config_files/perception/vehicle_bus.yaml',
+        'motorcycle': 'SkyLink-V3X/skylink/autonomy/config_files/perception/vehicle_motorcycle.yaml',
+        'bicycle': 'SkyLink-V3X/skylink/autonomy/config_files/perception/vehicle_bicycle.yaml',
+        'default': 'SkyLink-V3X/skylink/autonomy/config_files/perception/vehicle_base.yaml',
     }
     
     return config_map.get(vehicle_type, config_map['default'])

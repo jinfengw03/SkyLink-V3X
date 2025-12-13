@@ -1,0 +1,146 @@
+class_idx:
+  0:
+    name: pedestrian
+    motion_type: dynamic
+    blueprints:
+      - walker.pedestrian.0001
+      - walker.pedestrian.0002
+      - walker.pedestrian.0003
+      - walker.pedestrian.0004
+      - walker.pedestrian.0005
+      - walker.pedestrian.0006
+      - walker.pedestrian.0007
+      - walker.pedestrian.0008
+      - walker.pedestrian.0009
+      - walker.pedestrian.0010
+      - walker.pedestrian.0011
+      - walker.pedestrian.0012
+      - walker.pedestrian.0013
+      - walker.pedestrian.0014
+      - walker.pedestrian.0015
+      - walker.pedestrian.0016
+      - walker.pedestrian.0017
+      - walker.pedestrian.0018
+      - walker.pedestrian.0019
+      - walker.pedestrian.0020
+      - walker.pedestrian.0021
+      - walker.pedestrian.0022
+      - walker.pedestrian.0023
+      - walker.pedestrian.0024
+      - walker.pedestrian.0025
+      - walker.pedestrian.0026
+      - walker.pedestrian.0027
+      - walker.pedestrian.0028
+      - walker.pedestrian.0029
+      - walker.pedestrian.0030
+      - walker.pedestrian.0031
+      - walker.pedestrian.0032
+      - walker.pedestrian.0033
+      - walker.pedestrian.0034
+      - walker.pedestrian.0035
+      - walker.pedestrian.0036
+      - walker.pedestrian.0037
+      - walker.pedestrian.0038
+      - walker.pedestrian.0039
+      - walker.pedestrian.0040
+      - walker.pedestrian.0041
+      - walker.pedestrian.0042
+      - walker.pedestrian.0043
+      - walker.pedestrian.0044
+      - walker.pedestrian.0045
+      - walker.pedestrian.0046
+      - walker.pedestrian.0047
+      - walker.pedestrian.0048
+      - walker.pedestrian.0049
+  1:
+    name: bicycle
+    motion_type: dynamic
+    blueprints:
+      - vehicle.diamondback.century
+      - vehicle.gazelle.omafiets
+      - vehicle.bh.crossbike
+  2:
+    name: motorcycle
+    motion_type: dynamic
+    blueprints:
+      - vehicle.vespa.zx125
+      - vehicle.kawasaki.ninja
+      - vehicle.harley-davidson.low_rider
+      - vehicle.yamaha.yzf
+  3:
+    name: car
+    motion_type: dynamic
+    blueprints:
+      - vehicle.dodge.charger_2020
+      - vehicle.dodge.charger_police
+      - vehicle.dodge.charger_police_2020
+      - vehicle.ford.crown
+      - vehicle.ford.mustang
+      - vehicle.lincoln.mkz_2020
+      - vehicle.lincoln.mkz_2017
+      - vehicle.mercedes.coupe_2020
+      - vehicle.mercedes.coupe
+      - vehicle.mini.cooper_s_2021
+      - vehicle.mini.cooper_s
+      - vehicle.nissan.patrol_2021
+      - vehicle.nissan.patrol
+      - vehicle.nissan.micra
+      - vehicle.tesla.model3
+      - vehicle.audi.etron
+      - vehicle.audi.tt
+      - vehicle.audi.a2
+      - vehicle.toyota.prius
+      - vehicle.seat.leon
+      - vehicle.chevrolet.impala
+      - vehicle.micro.microlino
+      - vehicle.bmw.grandtourer
+      - vehicle.citroen.c3
+      - vehicle.jeep.wrangler_rubicon
+  4:
+    name: van
+    motion_type: dynamic
+    blueprints:
+      - vehicle.volkswagen.t2_2021
+      - vehicle.volkswagen.t2
+      - vehicle.mercedes.sprinter
+      - vehicle.ford.ambulance
+  5:
+    name: truck
+    motion_type: dynamic
+    blueprints:
+      - vehicle.carlamotors.european_hgv
+      - vehicle.carlamotors.firetruck
+      - vehicle.tesla.cybertruck
+      - vehicle.carlamotors.carlacola
+  6:
+    name: bus
+    motion_type: dynamic
+    blueprints:
+      - vehicle.mitsubishi.fusorosa
+  7:
+    name: other
+    motion_type: dynamic
+    blueprints:
+      - static.prop.*
+  8:
+    name: traffic_light
+    motion_type: static
+    blueprints:
+      - traffic.traffic_light.*
+  9:
+    name: traffic_sign
+    motion_type: static
+    blueprints:
+      - traffic.speed_limit.*
+      - traffic.stop.*
+      - traffic.yield.*
+      - traffic.*.stop
+      - traffic.*.yield
+      - traffic.*.limit
+
+vehicle_types:
+  - car
+  - van
+  - truck
+  - bus
+

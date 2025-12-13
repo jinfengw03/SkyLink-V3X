@@ -38,6 +38,10 @@ import shutil
 sys.path.append("/home/jinfengwang/Downloads/CARLA_0.9.15/PythonAPI/carla")
 sys.path.append("/home/jinfengwang/Downloads/CARLA_0.9.15/PythonAPI/carla/agents")
 
+from srunner.scenariomanager.carla_data_provider import *
+from srunner.scenariomanager.timer import GameTime
+from srunner.scenariomanager.watchdog import Watchdog
+from srunner.scenariomanager.carla_data_provider import CarlaDataProvider
 
 from route_evaluation.utils.statistics_manager import StatisticsManager
 from route_evaluation.route_evaluator.route_evaluator import RouteEvaluator, check_log_file
@@ -109,7 +113,7 @@ def main():
     ########## Agent Configuration ##########
     default_yaml = config_yaml = os.path.join(
         os.path.dirname(os.path.realpath(__file__)),
-        'skylink/config/default.yaml')
+        'config/default.yaml')
     # # set the yaml file for the specific testing scenario
     # config_yaml = os.path.join(os.path.dirname(os.path.realpath(__file__)),
     #                            'skylink_v2x/skylink_configs/%s.yaml' % arguments.test_scenario)

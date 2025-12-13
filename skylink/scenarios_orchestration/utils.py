@@ -6,7 +6,7 @@ import math
 import carla
 import airsim
 
-CONFIG_PATH = 'skylink_v2x/skylink_configs/config.yaml'
+CONFIG_PATH = 'skylink/config/config.yaml'
 
 def read_yaml(yaml_path: str) -> DictConfig:
     try:

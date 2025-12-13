@@ -10,7 +10,7 @@ import math
 from autonomy.perception.sensors import (
     CameraSensor, LidarSensor, SemanticLidarSensor, PerceptionSensor, DepthSensor, SegmentationCameraSensor
 )
-from skylink_v2x.carla_helper import OBJECT_CONFIG
+from skylink.scenarios_orchestration.carla_helper import OBJECT_CONFIG
 
 class PerceptionManager(ABC):
     def __init__(
@@ -34,6 +34,7 @@ class PerceptionManager(ABC):
         self._config = config
         self._use_gt = (self._config.detection == 'gt')
         self._comm_manager = comm_manager
+        self._latest_detection = None
         
         # TODO: Load detection model based on model name
         self._model = None if self._use_gt else self._config.detection
@@ -147,10 +148,13 @@ class PerceptionManager(ABC):
         
         data = {
             'raw_data': self.get_sensor_data(),
-            'detected_objects': detected_objects
+            'detected_objects': detected_objects,
+            'agent_id': self._agent_id,
+            'timestamp': self._comm_manager.get_timestamp() if self._comm_manager else None,
         }
         
         self._comm_manager.buffer_perception(self._agent_id, data)
+        self._latest_detection = data
         
     
     def get_sensors(self) -> Dict[str, PerceptionSensor]:
@@ -183,6 +187,10 @@ class PerceptionManager(ABC):
         for sensor_name, sensor_instance in self._sensors.items():
             sensor_data[sensor_name] = sensor_instance.get_info()
         return sensor_data
+
+    def get_state(self):
+        """Return the latest perception outputs (raw sensor packets + detections)."""
+        return self._latest_detection
 
 
 

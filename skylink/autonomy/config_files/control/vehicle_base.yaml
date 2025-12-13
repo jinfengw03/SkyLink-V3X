@@ -1,0 +1,22 @@
+args:
+  lat:
+    k_p: 0.60     # lower proportional gain to reduce over-steer
+    k_d: 0.05     # higher derivative to add damping
+    k_i: 0.10     # much lower integral to avoid accumulation/oscillation
+  lon:
+    k_p: 0.32     # slightly calmer longitudinal response
+    k_d: 0.030
+    k_i: 0.020
+  dynamic: true # whether use dynamic pid setting
+  dt: 0.05 # ${world.fixed_delta_seconds} # this should be equal to your simulation time-step
+  max_brake: 1.0
+  max_throttle: 1.0
+  max_steering: 0.5   # reduce max steering for gentler turning
+  # Optional smoothing parameters to reduce oscillations and abrupt steering
+  # 0.0 -> no smoothing; 1.0 -> follow limited command fully. 0.4-0.7 recommended.
+  steering_smooth_alpha: 0.5
+  # Deadband around zero steering to ignore tiny corrections (0.0-0.05 typical)
+  steering_deadband: 0.03
+  # Max steering change rate (units per second). With dt=0.05, 2.0 -> +/-0.10 per step
+  max_steering_rate: 2.0
+  

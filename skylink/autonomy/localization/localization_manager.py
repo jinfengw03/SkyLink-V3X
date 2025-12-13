@@ -1,7 +1,7 @@
 from collections import deque
 from copy import deepcopy
 from abc import ABC
-from utils.utils import velocity_to_speed_3d
+from skylink.utils.utils import velocity_to_speed_3d
 
 class LocalizationManager(ABC):
     """
@@ -26,6 +26,7 @@ class LocalizationManager(ABC):
         self._position = None
         self._velocity = None
         self._timestamp = None
+        self._latest_state = None
 
     def localize(self):
         self._position = self._actor.get_transform()
@@ -41,6 +42,7 @@ class LocalizationManager(ABC):
         }
 
         self._comm_manager.buffer_localization(self._actor_id, localization_results)
+        self._latest_state = localization_results
         
 
     def remove(self):
@@ -50,6 +52,10 @@ class LocalizationManager(ABC):
         self._position = None
         self._velocity = None
         self._timestamp = None
+        self._latest_state = None
+
+    def get_state(self):
+        return self._latest_state
 
 
 class VehicleLocalizationManager(LocalizationManager):
@@ -74,6 +80,7 @@ class RSULocalizationManager(LocalizationManager):
         }
 
         self._comm_manager.buffer_localization(self._actor_id, localization_results)
+        self._latest_state = localization_results
 
 class DroneLocalizationManager(LocalizationManager):
     """
@@ -93,4 +100,5 @@ class DroneLocalizationManager(LocalizationManager):
         }
 
         self._comm_manager.buffer_localization(self._actor_id, localization_results)
+        self._latest_state = localization_results
         

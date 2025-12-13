@@ -3,7 +3,7 @@ from abc import ABC, abstractmethod
 import carla
 import weakref
 import numpy as np
-from utils.utils import *
+from skylink.utils.utils import *
 
 class PerceptionSensor(ABC):
     def __init__(self):

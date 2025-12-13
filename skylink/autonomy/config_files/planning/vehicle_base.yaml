@@ -1,0 +1,19 @@
+max_speed: 30 # maximum speed, km/h
+tailgate_speed: 32 # be less aggressive when trying to close gaps
+speed_lim_dist: 4 # slightly lower cruising target to reduce pressure
+speed_decrease: 10 # ease the deceleration profile to reduce sudden slowdowns
+safety_time: 5 # increase TTC safety margin
+emergency_param: 0.5 # longer braking distance threshold -> earlier braking
+ignore_traffic_light: false # whether to ignore traffic light
+overtake_allowed: true # whether overtake allowed, typically false for platoon leader
+collision_time_ahead: 2.0 # look farther ahead for collisions
+overtake_counter_recover: 35 # the vehicle can not do another overtake during next certain steps
+sample_resolution: 4.5 # the unit distance between two adjacent waypoints in meter
+local_planner:  # trajectory planning related
+  buffer_size: 12 # waypoint buffer size
+  trajectory_update_freq: 12 # slightly slower trajectory refresh for stability
+  waypoint_update_freq: 8 # slightly slower waypoint updates
+  min_dist: 3 # used to pop out the waypoints too close to current location
+  trajectory_dt: 0.20 # for every dt seconds, we sample a trajectory point from the trajectory path as next goal state
+  debug: false # whether to draw future/history waypoints
+  debug_trajectory: false # whether to draw the trajectory points and path

@@ -7,9 +7,8 @@ Controller interface
 
 import importlib
 import airsim
-from utils.utils import convert_carla_to_airsim
+from skylink.utils.utils import convert_carla_to_airsim
 from autonomy.actuation.pid_controller import Controller
-from utils.utils import convert_airsim_to_carla
 
 
 class ControlManager(object):

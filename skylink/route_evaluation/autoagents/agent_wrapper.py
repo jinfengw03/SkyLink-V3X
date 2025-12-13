@@ -17,8 +17,8 @@ import time
 import carla
 from srunner.scenariomanager.carla_data_provider import CarlaDataProvider
 
-from leaderboard.envs.sensor_interface import CallBack, OpenDriveMapReader, SpeedometerReader, SensorConfigurationInvalid
-from leaderboard.autoagents.autonomous_agent import Track
+from route_evaluation.envs.sensor_interface import CallBack, OpenDriveMapReader, SpeedometerReader, SensorConfigurationInvalid
+from route_evaluation.autoagents.autonomous_agent import Track
 import json
 import numpy as np
 

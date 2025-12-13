@@ -35,10 +35,28 @@ class CommunicationManager:
     
     def __init__(self, comm_config):
         self._comm_config = comm_config
+
+        def _cfg_get(obj, key, default=None):
+            if obj is None:
+                return default
+            if isinstance(obj, dict):
+                return obj.get(key, default)
+            return getattr(obj, key, default)
         
         # Agent tracking
         self._agents_metadata = {}    # {agent_id: AgentMetadata}
         self._message_buffers = {}    # {agent_id: MessageBuffer}
+        self._connected_agents = {}   # {agent_id: AgentManager}
+        
+        # Simulation time bookkeeping (leaderboard pipeline expects ticks)
+        self._timestamp = 0
+        self._tickstep = 0
+        logging_cfg = _cfg_get(self._comm_config, 'logging', None)
+        self.save_freq = _cfg_get(logging_cfg, 'save_freq', 1)
+        if self.save_freq is None:
+            self.save_freq = _cfg_get(self._comm_config, 'save_freq', 1)
+        self.min_data_required = _cfg_get(self._comm_config, 'min_data_required', 1)
+        self._log_data = False  # Data logging handled by Scenario/DataCollector
         
         # Communication effects
         self.latency_creator = LatencyCreator(
@@ -81,6 +99,16 @@ class CommunicationManager:
             getattr(self._comm_config, 'localization_error_creator', None)
         )
     
+    # ========== Buffer accessors ==========
+
+    def get_agent_buffer(self, agent_id):
+        """Return the MessageBuffer for a given agent (or None if missing)."""
+        return self._message_buffers.get(agent_id)
+
+    def iter_agent_buffers(self):
+        """Iterate over (agent_id, MessageBuffer) pairs."""
+        return self._message_buffers.items()
+
     # ========== Agent Registration ==========
     
     def register(self, agent_manager):
@@ -97,6 +125,7 @@ class CommunicationManager:
         
         buffer_size = getattr(self._comm_config, 'data_buffer_size', 10)
         self._message_buffers[agent_id] = MessageBuffer(buffer_size)
+        self._connected_agents[agent_id] = agent_manager
     
     def update_agent_state(self, agent_id, position, velocity):
         """Update agent's position and velocity."""
@@ -124,6 +153,22 @@ class CommunicationManager:
     def broadcast_control(self, agent_id, data):
         """Agent broadcasts control data to network."""
         self._message_buffers[agent_id].buffer_control(data)
+
+    # === Legacy Skylink APIs (buffer_* expected by managers) ===
+    def buffer_perception(self, agent_id, data):
+        self.broadcast_perception(agent_id, data)
+
+    def buffer_localization(self, agent_id, data):
+        self.broadcast_localization(agent_id, data)
+
+    def buffer_mapping(self, agent_id, data):
+        self.broadcast_mapping(agent_id, data)
+
+    def buffer_planning(self, agent_id, data):
+        self.broadcast_planning(agent_id, data)
+
+    def buffer_control(self, agent_id, data):
+        self.broadcast_control(agent_id, data)
     
     # ========== Synchronization (buffer → history) ==========
     
@@ -287,6 +332,104 @@ class CommunicationManager:
         except AttributeError:
             # Handle numpy arrays or other formats
             return np.linalg.norm(np.array(pos1) - np.array(pos2))
+
+    # ========== Data retrieval / processing helpers ==========
+
+    def _extract_data(self, history, attacker=None, message_loss=None, error_creator=None):
+        if history is None or len(history) == 0:
+            return None
+        data = self.latency_creator.apply_latency(history)
+        if error_creator is not None and data is not None:
+            data = error_creator.apply_error(data)
+        if attacker is not None and data is not None:
+            data = attacker.attack(data)
+        if message_loss is not None and data is not None:
+            data = message_loss.apply_loss(data)
+        return data
+
+    def process_history(self, data_type, history):
+        """Apply communication effects for a specific data_type on the given history."""
+        effect_map = {
+            'perception': {
+                'attacker': self.perception_attacker,
+                'message_loss': self.perception_message_loss,
+                'error_creator': None,
+            },
+            'localization': {
+                'attacker': self.localization_attacker,
+                'message_loss': self.localization_message_loss,
+                'error_creator': self.localization_error_creator,
+            },
+            'mapping': {
+                'attacker': self.mapping_attacker,
+                'message_loss': self.mapping_message_loss,
+                'error_creator': None,
+            },
+            'planning': {
+                'attacker': self.planning_attacker,
+                'message_loss': self.planning_message_loss,
+                'error_creator': None,
+            },
+            'control': {
+                'attacker': self.control_attacker,
+                'message_loss': self.control_message_loss,
+                'error_creator': None,
+            },
+        }
+        cfg = effect_map.get(data_type, {})
+        return self._extract_data(history,
+                                  attacker=cfg.get('attacker'),
+                                  message_loss=cfg.get('message_loss'),
+                                  error_creator=cfg.get('error_creator'))
+
+    def get_perception_data(self):
+        data_dict = {}
+        for agent_id, buffer in self._message_buffers.items():
+            data = self.process_history('perception', buffer.get_history_perception())
+            if data is not None:
+                data_dict[agent_id] = data
+        return data_dict
+
+    def get_localization_data(self):
+        data_dict = {}
+        for agent_id, buffer in self._message_buffers.items():
+            data = self.process_history('localization', buffer.get_history_localization())
+            if data is not None:
+                data_dict[agent_id] = data
+        return data_dict
+
+    def get_mapping_data(self):
+        data_dict = {}
+        for agent_id, buffer in self._message_buffers.items():
+            data = self.process_history('mapping', buffer.get_history_mapping())
+            if data is not None:
+                data_dict[agent_id] = data
+        return data_dict
+
+    def get_planning_data(self):
+        data_dict = {}
+        for agent_id, buffer in self._message_buffers.items():
+            data = self.process_history('planning', buffer.get_history_planning())
+            if data is not None:
+                data_dict[agent_id] = data
+        return data_dict
+
+    def get_control_data(self):
+        data_dict = {}
+        for agent_id, buffer in self._message_buffers.items():
+            data = self.process_history('control', buffer.get_history_control())
+            if data is not None:
+                data_dict[agent_id] = data
+        return data_dict
+
+    # ========== Tick / timestamp helpers ==========
+
+    def tick(self):
+        self._timestamp += 1
+        return self._timestamp
+
+    def get_timestamp(self):
+        return self._timestamp
     
     # ========== Cleanup ==========
     
@@ -297,6 +440,7 @@ class CommunicationManager:
         
         self._message_buffers.clear()
         self._agents_metadata.clear()
+        self._connected_agents.clear()
         
         import gc
         gc.collect()

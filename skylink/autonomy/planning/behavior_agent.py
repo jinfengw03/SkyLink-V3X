@@ -14,7 +14,7 @@ import sys
 import numpy as np
 import carla
 
-from utils.misc import get_speed, positive, cal_distance_angle
+from skylink.utils.misc import get_speed, positive, cal_distance_angle
 from autonomy.planning.collision_check import CollisionChecker
 from autonomy.planning.local_planner_behavior import LocalPlanner
 from autonomy.planning.global_route_planner import GlobalRoutePlanner

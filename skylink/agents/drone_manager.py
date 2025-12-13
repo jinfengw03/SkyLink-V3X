@@ -3,17 +3,17 @@
 
 
 import uuid
-from .dynamic_manager import DynamicManager
-# from skylink_v2x.core.autonomy_stack.planning.DronePlanner import DronePlanner
-from skylink_v2x.core.autonomy_stack.perception.perception_manager import DronePerceptionManager
-# from skylink_v2x.core.autonomy_stack.control.VehicleController import VehicleController
-from skylink_v2x.core.autonomy_stack.mapping.map_manager import MapManager
-from skylink_v2x.core.autonomy_stack.localization.localization_manager import DroneLocalizationManager
+from skylink.agents.dynamic_manager import DynamicManager
+# from skylink.autonomy.planning.DronePlanner import DronePlanner
+from skylink.autonomy.perception.perception_manager import DronePerceptionManager
+# from skylink.autonomy.control.VehicleController import VehicleController
+from skylink.autonomy.mapping.map_manager import MapManager
+from skylink.autonomy.localization.localization_manager import DroneLocalizationManager
 # from skylink_v2x.core.communication_manager.communication_manager import CommunicationManager
-from skylink_v2x.core.autonomy_stack.plan.drone_planner import DronePlanner
-from skylink_v2x.core.autonomy_stack.actuation.control_manager import DroneControlManager
-from skylink_v2x.core.autonomy_stack.safety.safety_manager import DroneSafetyManager
-from skylink_v2x.utils import read_yaml
+from skylink.autonomy.planning.drone_planner import DronePlanner
+from skylink.autonomy.actuation.control_manager import DroneControlManager
+from skylink.autonomy.safety.safety_manager import DroneSafetyManager
+from skylink.utils.utils import read_yaml
 import airsim
 import time
 from omegaconf import OmegaConf
@@ -203,4 +203,54 @@ class DroneManager(DynamicManager):
             self.planner.remove()
         if hasattr(self.controller, 'remove'):
             self.controller.remove()
+
+    def get_state(self):
+        """Return a lightweight snapshot of this drone's state for logging."""
+        state = {}
+
+        # Localization
+        try:
+            loc_data = self.localizer.get_state() if hasattr(self.localizer, "get_state") else None
+            if loc_data is None:
+                pos = self.drone.get_transform().location
+                vel = self.drone.get_velocity()
+                loc_data = {
+                    self.agent_id: {
+                        "position": pos,
+                        "velocity": vel,
+                    }
+                }
+            state["localization"] = loc_data
+        except Exception:
+            state["localization"] = None
+
+        # Perception
+        try:
+            perc = self.perception_manager.get_state() if hasattr(self.perception_manager, "get_state") else None
+            state["perception"] = perc
+        except Exception:
+            state["perception"] = None
+
+        # Mapping
+        try:
+            mapping = self.map_manager.get_state() if hasattr(self.map_manager, "get_state") else None
+            state["mapping"] = mapping
+        except Exception:
+            state["mapping"] = None
+
+        # Planning
+        try:
+            planning = self.planner.get_state() if hasattr(self.planner, "get_state") else None
+            state["planning"] = planning
+        except Exception:
+            state["planning"] = None
+
+        # Control
+        try:
+            control = self.controller.get_state() if hasattr(self.controller, "get_state") else None
+            state["control"] = control
+        except Exception:
+            state["control"] = None
+
+        return state
     

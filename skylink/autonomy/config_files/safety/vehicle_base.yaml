@@ -1,0 +1,10 @@
+print_message: true # whether to print the message if hazard happens
+collision_sensor:
+  history_size: 30
+  col_thresh: 1
+stuck_dector:
+  len_thresh: 1000
+  speed_thresh: 0.5
+offroad_dector: [ ]
+traffic_light_detector: # whether the vehicle violate the traffic light
+  light_dist_thresh: 20

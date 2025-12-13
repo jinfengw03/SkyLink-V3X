@@ -2,7 +2,7 @@
 # License:
 
 
-from agent_manager import AgentManager
+from skylink.agents.agent_manager import AgentManager
 from autonomy.perception.perception_manager import VehiclePerceptionManager
 from autonomy.safety.safety_manager import SafetyManager
 from autonomy.planning.behavior_agent import BehaviorAgent as VehiclePlanningManager
@@ -159,6 +159,46 @@ class RSUManager(AgentManager):
         self.perception_manager.remove()
         self.map_manager.remove()
         self.localizer.remove()
+
+    def get_state(self):
+        """Return a lightweight snapshot of this RSU's state for logging."""
+        state = {}
+
+        # Localization
+        try:
+            loc_data = self.localizer.get_state() if hasattr(self.localizer, "get_state") else None
+            if loc_data is None:
+                pos = self.rsu.get_transform().location
+                vel = self.rsu.get_velocity()
+                loc_data = {
+                    self.agent_id: {
+                        "position": pos,
+                        "velocity": vel,
+                    }
+                }
+            state["localization"] = loc_data
+        except Exception:
+            state["localization"] = None
+
+        # Perception
+        try:
+            perc = self.perception_manager.get_state() if hasattr(self.perception_manager, "get_state") else None
+            state["perception"] = perc
+        except Exception:
+            state["perception"] = None
+
+        # Mapping
+        try:
+            mapping = self.map_manager.get_state() if hasattr(self.map_manager, "get_state") else None
+            state["mapping"] = mapping
+        except Exception:
+            state["mapping"] = None
+
+        # RSU typically has no planning/control in current design
+        state["planning"] = None
+        state["control"] = None
+
+        return state
         
 
 
