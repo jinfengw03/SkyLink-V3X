@@ -20,6 +20,11 @@ if [ -z "${BASH_VERSION:-}" ]; then
   exec bash "$0" "$@"
 fi
 
+# If we're in bash, enable pipefail so a failing python heredoc piped to tee aborts the script
+if [ -n "${BASH_VERSION:-}" ]; then
+  set -o pipefail
+fi
+
 if [ $# -lt 1 ]; then
   echo "Usage: $0 <ROUTES_XML> [--n N] [--ego-num N] [--host HOST] [--port PORT] [--tm-port TMPORT] [--normal-drive] [--night] [--ego-speed-range \"id:min-max,...\"]" >&2
   exit 1
@@ -32,9 +37,11 @@ HOST="localhost"
 PORT=2000
 TM_PORT=8000
 NORMAL_DRIVE=0
-RECORD_AIRV2X=1
+RECORD_AIRV2X=0
 NIGHT=0
 EGO_SPEED_RANGE_BY_ID=""
+DETERMINISTIC=0
+SEED=""
 
 # Optional overrides
 while [ $# -gt 0 ]; do
@@ -45,8 +52,10 @@ while [ $# -gt 0 ]; do
     --port) shift; PORT="${1:-2000}" ;;
     --tm-port|--trafficManagerPort) shift; TM_PORT="${1:-8000}" ;;
     --normal-drive) NORMAL_DRIVE=1 ;;
-  --record_airv2x) RECORD_AIRV2X=1 ;;
-  --night) NIGHT=1 ;;
+    --record-airv2x) RECORD_AIRV2X=1 ;;
+    --night) NIGHT=1 ;;
+    --deterministic) DETERMINISTIC=1 ;;
+    --seed) shift; SEED="${1:-}" ;;
     --ego-speed-range) shift; EGO_SPEED_RANGE_BY_ID="${1:-}" ;;
     *) echo "Unknown arg: $1" >&2; exit 2 ;;
   esac
@@ -151,57 +160,81 @@ for i in $(seq 1 ${N_RUNS}); do
   LOG_DIR="${RUN_DIR}/logs"
   mkdir -p "${CONFIG_DIR}" "${LOG_DIR}"
 
-  # Start CARLA fresh for this run
-  start_carla "${RUN_DIR}"
-
   # Randomize per-run configs using existing Python helpers
+  # Export deterministic flags into environment for the helper Python snippet
+  export DETERMINISTIC="${DETERMINISTIC}"
+  export SEED="${SEED}"
   python - << PY | tee "${RUN_DIR}/randomize_out.json"
-import json, random, re
+import json, random, re, sys, traceback
+import os
 from pathlib import Path
 from scripts.sweep_runner import sample_weather, mutate_routes_xml, mutate_scenario_yaml
-base_routes = Path(r"${ROUTES_XML}").resolve()
-out_routes = Path(r"${CONFIG_DIR}")/"routes.xml"
-out_yaml = Path(r"${CONFIG_DIR}")/"scenario_parameter.yaml"
-rng = random.Random()
-weather = sample_weather(rng, allow_night=False, force_night=bool(${NIGHT}))
 
-# Parse ego speed ranges mapping string like "1:50-80,2:35-55"
-raw_map = r"${EGO_SPEED_RANGE_BY_ID}"
-speed_ranges_by_id = {}
-if raw_map.strip():
+try:
+  base_routes = Path(r"${ROUTES_XML}").resolve()
+  out_routes = Path(r"${CONFIG_DIR}")/"routes.xml"
+  out_yaml = Path(r"${CONFIG_DIR}")/"scenario_parameter.yaml"
+
+  # Parse ego speed ranges mapping string like "1:50-80,2:35-55"
+  raw_map = r"${EGO_SPEED_RANGE_BY_ID}"
+  speed_ranges_by_id = {}
+  if raw_map.strip():
     for part in raw_map.split(','):
-        part = part.strip()
-        if not part:
-            continue
-        m = re.match(r"^([^:]+):\s*([0-9]+(?:\.[0-9]+)?)\s*-\s*([0-9]+(?:\.[0-9]+)?)$", part)
-        if not m:
-            raise ValueError(f"Invalid --ego-speed-range entry: '{part}' (expected id:min-max)")
-        vid, vmin, vmax = m.group(1).strip(), float(m.group(2)), float(m.group(3))
-        if vmax < vmin:
-            vmin, vmax = vmax, vmin
-        speed_ranges_by_id[vid] = (vmin, vmax)
+      part = part.strip()
+      if not part:
+        continue
+      m = re.match(r"^([^:]+):\s*([0-9]+(?:\.[0-9]+)?)\s*-\s*([0-9]+(?:\.[0-9]+)?)$", part)
+      if not m:
+        raise ValueError(f"Invalid --ego-speed-range entry: '{part}' (expected id:min-max)")
+      vid, vmin, vmax = m.group(1).strip(), float(m.group(2)), float(m.group(3))
+      if vmax < vmin:
+        vmin, vmax = vmax, vmin
+      speed_ranges_by_id[vid] = (vmin, vmax)
 
-# Apply weather and optional per-vehicle speed injection
-mutate_routes_xml(base_routes, out_routes, weather, rng, speed_ranges_by_id=speed_ranges_by_id or None)
-
-# If per-id mapping provided, don't override with YAML constant speeds
-if speed_ranges_by_id:
+  # If deterministic and no seed provided -> copy exact parameter files
+  if int(os.environ.get('DETERMINISTIC', '0')) == 1 and os.environ.get('SEED', '') == '':
+    # copy base routes and scenario template exactly
+    import shutil
+    shutil.copyfile(str(base_routes), str(out_routes))
+    shutil.copyfile(r"${SCENARIO_TEMPLATE}", str(out_yaml))
     ego_speeds_kmh = None
-else:
-    ego_speeds_kmh = [rng.uniform(30, 70) for _ in range(int(${EGO_NUM}))]
+  else:
+    # Deterministic with seed or non-deterministic: use RNG
+    if int(os.environ.get('DETERMINISTIC', '0')) == 1:
+      rng = random.Random(int(os.environ.get('SEED', '2000')))
+    else:
+      rng = random.Random()
 
-# Normal-drive means calm background + FreeRide only
-cfg = mutate_scenario_yaml(Path(r"${SCENARIO_TEMPLATE}"), out_yaml, rng,
-                           ego_speed_kmh=ego_speeds_kmh, normal_drive=bool(${NORMAL_DRIVE}))
-print(json.dumps({
-  "routes": str(out_routes),
-  "scenario_param": str(out_yaml),
-  "ego_speeds_kmh": ego_speeds_kmh,
-  "ego_speed_ranges_by_id": speed_ranges_by_id
-}, indent=2))
+    weather = sample_weather(rng, allow_night=False, force_night=bool(${NIGHT}))
+
+    # Apply weather and optional per-vehicle speed injection
+    mutate_routes_xml(base_routes, out_routes, weather, rng, speed_ranges_by_id=speed_ranges_by_id or None)
+
+    # If per-id mapping provided, don't override with YAML constant speeds
+    if speed_ranges_by_id:
+      ego_speeds_kmh = None
+    else:
+      ego_speeds_kmh = [rng.uniform(30, 70) for _ in range(int(${EGO_NUM}))]
+
+    # Normal-drive means calm background + FreeRide only
+    cfg = mutate_scenario_yaml(Path(r"${SCENARIO_TEMPLATE}"), out_yaml, rng,
+                   ego_speed_kmh=ego_speeds_kmh, normal_drive=bool(${NORMAL_DRIVE}))
+
+  print(json.dumps({
+    "routes": str(out_routes),
+    "scenario_param": str(out_yaml),
+    "ego_speeds_kmh": ego_speeds_kmh,
+    "ego_speed_ranges_by_id": speed_ranges_by_id
+  }, indent=2))
+except Exception:
+  traceback.print_exc()
+  sys.exit(1)
 PY
 
   MUTATED_ROUTES="${CONFIG_DIR}/routes.xml"
+
+  # Start CARLA fresh for this run (do this after configs are created so failures are visible)
+  start_carla "${RUN_DIR}"
   MUTATED_YAML="${CONFIG_DIR}/scenario_parameter.yaml"
 
   # Environment for the run so the agent records under our folder and finds srunner
