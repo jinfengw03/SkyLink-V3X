@@ -279,6 +279,14 @@ class Scenario(BasicScenario):
         # update waypoints and scenarios along the routes
         self._update_route(world, config, debug_mode>0)
 
+        # Parse constant speeds from routes.xml if available so we can honor
+        # <vehicle><speed kmh="..."/></vehicle> entries. YAML overrides still
+        # take precedence when present.
+        try:
+            self._load_vehicle_constant_speeds_from_routes()
+        except Exception:
+            pass
+
         # set traffic sensors
         for j in range(self.sensor_tf_num):
             tf_sensor=TrafficLightSensor(config.save_path_root,j)
@@ -963,6 +971,50 @@ class Scenario(BasicScenario):
 
     def get_new_config_trajectory(self):
         return self.new_config_trajectory
+
+    def _load_vehicle_constant_speeds_from_routes(self):
+        """Populate config.vehicle_constant_speeds_kmh from the current ROUTES file.
+
+        We parse the active routes XML (ROUTES env set by runner) and collect
+        <vehicle id="X"><speed kmh="V"/></vehicle> entries in declaration order.
+        These are stored as a list aligned to the vehicle order produced by
+        the RouteParser (active vehicles first; parked vehicles are skipped
+        downstream via _vehicle_active_index_map).
+        """
+        routes_path = os.environ.get("ROUTES", None)
+        if not routes_path or not os.path.exists(routes_path):
+            return
+
+        import xml.etree.ElementTree as ET
+        tree = ET.parse(routes_path)
+        root = tree.getroot()
+        speeds = []
+        # assume single <route> for our runs
+        route = next(iter(root.findall('route')), None)
+        if route is None:
+            return
+        vehicles_container = route.find('vehicles')
+        vehicle_elems = list(vehicles_container.findall('vehicle')) if vehicles_container is not None else list(route.findall('vehicle'))
+        for veh in vehicle_elems:
+            speed_node = veh.find('speed')
+            kmh = None
+            if speed_node is not None:
+                kmh = speed_node.attrib.get('kmh')
+            if kmh is None:
+                speeds.append(None)
+                continue
+            try:
+                speeds.append(float(kmh))
+            except Exception:
+                speeds.append(None)
+
+        # Attach to config so downstream lookup can use it
+        if len(speeds) > 0:
+            try:
+                self.config.vehicle_constant_speeds_kmh = speeds
+            except Exception:
+                # config may be frozen (OmegaConf); fallback to attribute set
+                setattr(self.config, 'vehicle_constant_speeds_kmh', speeds)
 
     def draw_route(self):
         """
@@ -2521,33 +2573,37 @@ class Scenario(BasicScenario):
             # Optional: per-vehicle constant speed from routes XML or scenario YAML
             try:
                 desired_kmh = None
-                # 1) From parsed routes XML: attribute 'vehicle_constant_speeds_kmh'
-                speeds_from_xml = getattr(self.config, 'vehicle_constant_speeds_kmh', None)
-                if isinstance(speeds_from_xml, list):
-                    orig_idx_map = getattr(self, '_vehicle_active_index_map', None)
-                    pick_idx = j
-                    if isinstance(orig_idx_map, list) and j < len(orig_idx_map):
-                        pick_idx = orig_idx_map[j]
-                    if pick_idx < len(speeds_from_xml):
-                        desired_kmh = speeds_from_xml[pick_idx]
-
-                # 2) YAML override takes precedence if present
+                # 1) YAML override takes precedence if present (1-based keys preferred)
                 const_speed_cfg = (self.scenario_parameter or {}).get('VehicleConstantSpeeds', {})
                 if isinstance(const_speed_cfg, dict):
-                    if j in const_speed_cfg:
-                        desired_kmh = const_speed_cfg[j]
-                    elif (j + 1) in const_speed_cfg:
-                        desired_kmh = const_speed_cfg[j + 1]
-                    elif str(j) in const_speed_cfg:
-                        desired_kmh = const_speed_cfg[str(j)]
-                    elif str(j + 1) in const_speed_cfg:
-                        desired_kmh = const_speed_cfg[str(j + 1)]
-                    elif f"vehicle_{j+1}" in const_speed_cfg:
-                        desired_kmh = const_speed_cfg[f"vehicle_{j+1}"]
+                    lookup_keys = [
+                        j + 1,
+                        f"vehicle_{j+1}",
+                        str(j + 1),
+                        j,
+                        str(j),
+                    ]
+                    for k in lookup_keys:
+                        if k in const_speed_cfg:
+                            desired_kmh = const_speed_cfg[k]
+                            break
+
+                # 2) From parsed routes XML: attribute 'vehicle_constant_speeds_kmh'
+                if desired_kmh is None:
+                    speeds_from_xml = getattr(self.config, 'vehicle_constant_speeds_kmh', None)
+                    if isinstance(speeds_from_xml, list):
+                        orig_idx_map = getattr(self, '_vehicle_active_index_map', None)
+                        pick_idx = j
+                        if isinstance(orig_idx_map, list) and j < len(orig_idx_map):
+                            pick_idx = orig_idx_map[j]
+                        if pick_idx < len(speeds_from_xml):
+                            desired_kmh = speeds_from_xml[pick_idx]
+
+                # 3) From routes XML explicit attribute on config (if any other form)
 
                 if desired_kmh is not None:
                     vm.set_constant_speed_kmh(float(desired_kmh))
-                    print(f"Set constant speed for vehicle_{j+1} to {float(desired_kmh)} km/h")
+                    print(f"Set constant speed for vehicle_{j+1} to {float(desired_kmh)} km/h (yaml={const_speed_cfg if isinstance(const_speed_cfg, dict) else 'n/a'}, routes_xml={getattr(self.config, 'vehicle_constant_speeds_kmh', None)})")
             except Exception as _e:
                 print(f"Warning: failed to set constant speed for vehicle_{j+1}: {_e}")
             self.airv2x_agent.register_agent_manager(vm)

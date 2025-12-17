@@ -13,6 +13,7 @@
             fog_falloff="1.2"/>
         <vehicles>
             <vehicle id="1">
+                <speed kmh="28"/>
                 <waypoint x="-81.502739" y="6.247719" z="0.000" yaw="359.860535" pitch="360.000000" roll="0.000000"/>
                 <waypoint x="-50.653111" y="48.989353" z="0.055" yaw="90.379295" pitch="0.000000" roll="0.000000"/>
             </vehicle>

@@ -18,7 +18,8 @@ Background:
 # Optional per-vehicle constant speeds override (km/h)
 # Keys can be 1-based indices (vehicle_1, vehicle_2, ...) or plain ints/strings.
 VehicleConstantSpeeds:
-    2: 80  # keep vehicle_2 at a steady 80 km/h
+    1: 28
+    2: 80  # keep vehicle_2 at a steady 60 km/h
 
 Scenario1: 
     ControlLoss:
