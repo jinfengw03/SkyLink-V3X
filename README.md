@@ -34,3 +34,10 @@
 --category-map tools/nuscenes_export/mappings/category_map_default.json
 --nus-version v1.0-trainval
 ```
+## Starting Carla and Airsim
+
+1. Scripts will launch CARLA
+2. Starting Airsim
+```
+sh ./Blocks.sh -windowed -ResX=1280 -ResY=720 -nullrhi -nosound -nopause
+```
