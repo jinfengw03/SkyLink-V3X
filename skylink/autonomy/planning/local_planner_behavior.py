@@ -251,9 +251,26 @@ class LocalPlanner(object):
         current_wpt = self._map.get_waypoint(current_location).next(1)[0]
         current_wpt_loc = current_wpt.transform.location
 
+        # Detect lane-change intent using near-term waypoints only
+        lane_change_detected = False
+        lane_change_dist = 1e9
+        lane_change_trigger_m = 15.0
+        for j in range(min(10, len(self._waypoint_buffer))):
+            wp = self._waypoint_buffer[j][0]
+            lane_mismatch = wp.lane_id != current_wpt.lane_id
+            lateral_off = math.hypot(wp.transform.location.x - current_wpt_loc.x,
+                                     wp.transform.location.y - current_wpt_loc.y)
+            off_lane_lateral = lateral_off > max(0.6 * wp.lane_width, 1.5)
+            if lane_mismatch or off_lane_lateral:
+                dist = math.hypot(wp.transform.location.x - current_location.x,
+                                  wp.transform.location.y - current_location.y)
+                if dist < lane_change_dist:
+                    lane_change_dist = dist
+                    lane_change_detected = True
+
         # retrieve the future and past waypoint to check whether a lane change
-        # is gonna operated
-        future_wpt = self._waypoint_buffer[-1][0]
+        # is gonna operated (short-horizon to avoid early trigger)
+        future_wpt = self._waypoint_buffer[min(2, len(self._waypoint_buffer)-1)][0]
         previous_wpt = self._history_buffer[0][0] if len(
             self._history_buffer) > 0 else current_wpt
 
@@ -261,77 +278,92 @@ class LocalPlanner(object):
         vec_norm, angle = cal_distance_angle(previous_wpt.transform.location,
                                              future_wpt.transform.location,
                                              future_wpt.transform.rotation.yaw)
-        # distance in the lateral direction
         lateral_diff = abs(
-            vec_norm *
-            math.sin(
-                math.radians(
-                    angle - 1 if angle > 90 else angle + 1)))
+            vec_norm * math.sin(math.radians(angle - 1 if angle > 90 else angle + 1)))
 
         boundingbox = self._vehicle.bounding_box
         veh_width = 2 * abs(boundingbox.location.y - boundingbox.extent.y)
         lane_width = current_wpt.lane_width
 
         self.lane_lateral_change = veh_width < lateral_diff
-        # check if the vehicle is in lane change based on lane id and lateral
-        # offset
         self.lane_id_change = (
-                future_wpt.lane_id != current_wpt.lane_id or
-                previous_wpt.lane_id != future_wpt.lane_id)
-        self.potential_curved_road = self.lane_id_change or self.lane_lateral_change
+            future_wpt.lane_id != current_wpt.lane_id or
+            previous_wpt.lane_id != future_wpt.lane_id)
 
-        _, angle = cal_distance_angle(
-            self._waypoint_buffer[0][0].transform.location,
-            current_location,
-            current_yaw)
+        # Only mark potential_curved_road if a lane change is near
+        lane_change_near = lane_change_detected and (lane_change_dist <= lane_change_trigger_m)
+        self.potential_curved_road = (self.lane_id_change or self.lane_lateral_change or lane_change_detected) and lane_change_near
 
-        # we consider history waypoint to generate trajectory
+        # we consider history waypoint to generate trajectory when not changing lanes
+        # mixing past-lane anchors with future lane points can create S-curves; during
+        # lane change we start fresh from the current pose.
         index = 0
-        for i in range(len(self._history_buffer)):
-            prev_wpt = self._history_buffer[i][0].transform.location
-            _, angle = cal_distance_angle(
-                prev_wpt, current_location, current_yaw)
-            # make sure the history waypoint is already passed by
-            if angle > 90 and not self.potential_curved_road:
-                x.append(prev_wpt.x)
-                y.append(prev_wpt.y)
-                index += 1
-            if self.potential_curved_road:
-                x.append(prev_wpt.x)
-                y.append(prev_wpt.y)
-                index += 1
-
-        # to make sure the vehicle is stable during lane change, we don't
-        # include any current position
         if self.potential_curved_road:
-            _, angle = cal_distance_angle(
-                self._waypoint_buffer[0][0].transform.location,
-                current_location,
-                current_yaw)
-            # if the vehicle starts lane change at the very start
-            if len(x) == 0 or len(y) == 0:
+            x.append(current_location.x)
+            y.append(current_location.y)
+        else:
+            for i in range(len(self._history_buffer)):
+                prev_wp = self._history_buffer[i][0]
+                prev_wpt = prev_wp.transform.location
+                _, angle = cal_distance_angle(
+                    prev_wpt, current_location, current_yaw)
+                # filter out off-lane history when no lane change
+                if prev_wp.lane_id != current_wpt.lane_id:
+                    continue
+                # make sure the history waypoint is already passed by
+                if angle > 90:
+                    x.append(prev_wpt.x)
+                    y.append(prev_wpt.y)
+                    index += 1
+
+            # guarantee at least one anchor when no lane change
+            if len(x) == 0:
                 x.append(current_location.x)
                 y.append(current_location.y)
-        else:
+
+            # Prefer lane-center anchor only if laterally close to current lane
+            lateral_delta = math.hypot(current_wpt_loc.x - current_location.x,
+                                       current_wpt_loc.y - current_location.y)
             _, angle = cal_distance_angle(
                 current_wpt_loc, current_location, current_yaw)
-            # we prefer to use waypoint as the current position for path
-            # generation if the waypoint is in front of us.
-            # This is because waypoint always sits in the center
-            if angle < 90:
+            if angle < 90 and lateral_delta < max(0.6 * current_wpt.lane_width, 1.0):
                 x.append(current_wpt_loc.x)
                 y.append(current_wpt_loc.y)
             else:
                 x.append(current_location.x)
                 y.append(current_location.y)
 
+        # During lane change, add a bridge anchor toward the first future waypoint
+        # to bias the spline in the correct direction and avoid left-then-right S shapes.
+        if self.potential_curved_road and len(self._waypoint_buffer) > 0:
+            target_loc = self._waypoint_buffer[0][0].transform.location
+            mid_x = current_location.x + 0.5 * (target_loc.x - current_location.x)
+            mid_y = current_location.y + 0.5 * (target_loc.y - current_location.y)
+            # only add if it meaningfully moves forward
+            if math.hypot(mid_x - current_location.x, mid_y - current_location.y) > 0.5:
+                x.append(mid_x)
+                y.append(mid_y)
+
         # used to filter the waypoints that are too close
         index = max(0, index - 1) if self.potential_curved_road else index
+        # safeguard index bounds
+        if index >= len(x):
+            index = max(0, len(x) - 1)
         prev_x = x[index]
         prev_y = y[index]
+        kept = 0
         for i in range(len(self._waypoint_buffer)):
-            cur_x = self._waypoint_buffer[i][0].transform.location.x
-            cur_y = self._waypoint_buffer[i][0].transform.location.y
+            wp = self._waypoint_buffer[i][0]
+            cur_x = wp.transform.location.x
+            cur_y = wp.transform.location.y
+            # Skip off-lane waypoints when no intentional lane change
+            if not self.potential_curved_road and not wp.is_junction:
+                if wp.lane_id != current_wpt.lane_id:
+                    continue
+                # also guard lateral drift > 0.6 lane width
+                if math.hypot(cur_x - current_wpt_loc.x, cur_y - current_wpt_loc.y) > max(0.6 * wp.lane_width, 1.5):
+                    continue
+
             if abs(prev_x - cur_x) < 0.5 and abs(prev_y - cur_y) < 0.5:
                 continue
             prev_x = cur_x
@@ -339,6 +371,17 @@ class LocalPlanner(object):
 
             x.append(cur_x)
             y.append(cur_y)
+            kept += 1
+
+        # ensure at least 2 control points
+        if len(x) < 2 or len(y) < 2:
+            if self._waypoint_buffer:
+                x.append(self._waypoint_buffer[0][0].transform.location.x)
+                y.append(self._waypoint_buffer[0][0].transform.location.y)
+            # still fewer than 2 points (rare): duplicate current position
+            if len(x) < 2:
+                x.append(current_location.x)
+                y.append(current_location.y)
 
         # calculate interpolation points
         rx, ry, ryaw, rk = [], [], [], []

@@ -128,6 +128,13 @@ class BehaviorAgent(object):
         # trajectory planner
         self._local_planner = LocalPlanner(
             self, carla_map, config_yaml['local_planner'])
+        # Force-enable local planner debug visualization for diagnosis
+        # (shows waypoint_buffer in blue and spline debug in green)
+        try:
+            self._local_planner.debug = True
+            self._local_planner.debug_trajectory = True
+        except Exception:
+            pass
 
         # special behavior rlated
         self.car_following_flag = False
@@ -147,6 +154,22 @@ class BehaviorAgent(object):
         # print message in debug mode
         self.debug = False if 'debug' not in \
                               config_yaml else config_yaml['debug']
+
+        # interaction-aware predictive conflict handling
+        # states: NORMAL, YIELD_BRAKE, PROCEED_CONFLICT, RECOVERY (optional)
+        self.interaction_state = "NORMAL"
+        self.interaction_state_timer = 0
+        self.conflict_clear_counter = 0
+        self.conflict_persist_counter = 0
+        self.last_conflict_actor_id = None
+        self.predictive_cfg = {
+            'horizon_s': 6.5,          # lookahead in seconds
+            'dt_s': 0.05,               # sampling step for prediction
+            'dist_thresh': 6.0,       # conflict distance threshold (m)
+            'ttc_yield_s': 2.5,       # TTC threshold to trigger yield
+            'clear_hysteresis': 5,    # ticks without conflict before clearing state
+            'proceed_cap_kmh': 15.0   # speed cap when proceeding under conflict
+        }
 
         # for global planned route
         self.initial_global_route = None
@@ -486,6 +509,189 @@ class BehaviorAgent(object):
                     target_vehicle = vehicle
 
         return vehicle_state, target_vehicle, min_distance
+
+    def _predictive_conflict(self, rx, ry, ego_speed_kmh):
+        """Predict short-horizon conflicts using constant-velocity projection.
+
+        Returns
+        -------
+        conflict : bool
+            Whether a predicted conflict exists.
+        ttc_min : float or None
+            Minimum time-to-conflict (s) if conflict.
+        actor_conflict : carla.Actor or None
+            The actor causing the earliest conflict.
+        oncoming : bool
+            Whether relative heading suggests an oncoming vehicle.
+        """
+        if len(rx) == 0 or len(ry) == 0 or len(self.obstacle_vehicles) == 0:
+            return False, None, None, False
+
+        cfg = self.predictive_cfg
+        dt = cfg['dt_s']
+        horizon = cfg['horizon_s']
+        dist_thresh = cfg['dist_thresh']
+        # dynamic radius-based threshold using actor bounding boxes
+        ego_bb = getattr(self.vehicle, 'bounding_box', None)
+        ego_radius = math.hypot(getattr(ego_bb.extent, 'x', 1.2), getattr(ego_bb.extent, 'y', 0.9)) if ego_bb else 1.8
+        safety_pad = 1.0
+
+        ego_speed_ms = max(ego_speed_kmh / 3.6, 0.1)
+
+        # precompute ego path samples along rx/ry with constant speed
+        times = np.arange(0.0, horizon + 1e-3, dt)
+        ego_samples = []
+        for t in times:
+            ds = ego_speed_ms * t
+            idx = min(len(rx) - 1, int(ds / 0.1))  # rx/ry are ~0.1 m spaced
+            ego_samples.append((rx[idx], ry[idx]))
+
+        # ego forward unit vector
+        ego_yaw = math.radians(self._ego_pos.rotation.yaw)
+        ego_fwd = np.array([math.cos(ego_yaw), math.sin(ego_yaw)])
+        ego_vel_vec = ego_fwd * ego_speed_ms
+        ego_wp = self._map.get_waypoint(self._ego_pos.location) if hasattr(self, '_map') else None
+
+        ego_dirs = []
+        if len(ego_samples) > 1:
+            for i in range(len(ego_samples)):
+                if i < len(ego_samples) - 1:
+                    delta = np.array(ego_samples[i + 1]) - np.array(ego_samples[i])
+                else:
+                    delta = np.array(ego_samples[i]) - np.array(ego_samples[i - 1])
+                norm = np.linalg.norm(delta)
+                if norm < 1e-3:
+                    ego_dirs.append(ego_fwd)
+                else:
+                    ego_dirs.append(delta / norm)
+        else:
+            ego_dirs = [ego_fwd]
+
+        ttc_min = None
+        actor_conflict = None
+        oncoming_flag = False
+
+        for actor in self.obstacle_vehicles:
+            loc = actor.get_location()
+            vel = actor.get_velocity()
+            vel_vec = np.array([vel.x, vel.y])
+            speed_obs = np.linalg.norm(vel_vec)
+
+            # find closest approach over the horizon
+            best_dist = None
+            best_t = None
+            best_obs_pos = None
+            best_ego_pos = None
+            best_lateral = None
+            best_longitudinal = None
+            for step, t in enumerate(times):
+                obs_pos = np.array([loc.x, loc.y]) + vel_vec * t
+                ego_pos_xy = np.array(ego_samples[step])
+                dist = np.linalg.norm(ego_pos_xy - obs_pos)
+                if best_dist is None or dist < best_dist:
+                    best_dist = dist
+                    best_t = t
+                    best_obs_pos = obs_pos
+                    best_ego_pos = ego_pos_xy
+                    dir_vec = ego_dirs[step]
+                    lat_vec = np.array([-dir_vec[1], dir_vec[0]])
+                    rel_vec = obs_pos - ego_pos_xy
+                    best_lateral = abs(np.dot(rel_vec, lat_vec))
+                    best_longitudinal = np.dot(rel_vec, dir_vec)
+
+            # dynamic threshold based on combined radii
+            actor_bb = getattr(actor, 'bounding_box', None)
+            actor_radius = math.hypot(getattr(actor_bb.extent, 'x', 1.2), getattr(actor_bb.extent, 'y', 0.9)) if actor_bb else 1.8
+            dyn_thresh = max(dist_thresh, ego_radius + actor_radius + safety_pad)
+
+            corridor_half_width = max(ego_radius, actor_radius) + 0.5
+            if best_lateral is None or best_lateral > corridor_half_width:
+                continue
+            if best_longitudinal is not None and best_longitudinal < -actor_radius:
+                continue
+
+            if best_dist is None or best_dist > dyn_thresh:
+                continue
+
+            # Require a meaningful closing speed at closest approach
+            rel_vel = vel_vec - ego_vel_vec
+            dir_vec = (best_obs_pos - best_ego_pos) / (best_dist + 1e-6)
+            closing_speed = np.dot(rel_vel, dir_vec)
+            if closing_speed <= 0.5:  # m/s; ignore stationary or opening gaps
+                continue
+
+            ttc_candidate = best_t
+            if ttc_min is None or ttc_candidate < ttc_min:
+                ttc_min = ttc_candidate
+                actor_conflict = actor
+                # oncoming if headings roughly opposite or closing fast
+                if speed_obs > 0.5:
+                    obs_dir = vel_vec / (speed_obs + 1e-6)
+                    oncoming_flag = np.dot(obs_dir, ego_fwd) < -0.3
+                else:
+                    oncoming_flag = False
+
+        return ttc_min is not None, ttc_min, actor_conflict, oncoming_flag
+
+    def _draw_conflict_debug(self, actor_conflict, ttc_min):
+        """Visualize conflict actor and link when debug is enabled."""
+        if not actor_conflict:
+            return
+        try:
+            world = self.vehicle.get_world()
+            color = carla.Color(255, 64, 64)
+            loc = actor_conflict.get_location()
+            # draw box around the conflict actor
+            try:
+                bbox = actor_conflict.bounding_box
+                tf = actor_conflict.get_transform()
+                world.debug.draw_box(bbox, tf.rotation, tf.location, thickness=0.08, color=color, life_time=0.3)
+            except Exception:
+                pass
+            # draw line from ego to conflict actor
+            try:
+                world.debug.draw_line(self._ego_pos.location, loc, thickness=0.05, color=color, life_time=0.3)
+            except Exception:
+                pass
+            # annotate id and TTC
+            try:
+                label = f"CF id={actor_conflict.id} ttc={ttc_min:.1f}s" if ttc_min is not None else f"CF id={actor_conflict.id}"
+                world.debug.draw_string(loc + carla.Location(z=2.5), label, color=color, life_time=0.4, draw_shadow=False)
+            except Exception:
+                pass
+        except Exception:
+            pass
+
+    def _has_priority_over(self, other_actor):
+        """Deterministic priority rule to avoid mutual yield deadlocks."""
+        if other_actor is None:
+            return True
+        try:
+            return int(self.vehicle.id) < int(other_actor.id)
+        except Exception:
+            return True
+
+    def _update_interaction_state(self, conflict, ttc_min, actor_conflict):
+        """Update finite-state interaction controller with hysteresis."""
+        cfg = self.predictive_cfg
+        if conflict and ttc_min is not None and ttc_min <= cfg['ttc_yield_s']:
+            self.conflict_persist_counter += 1
+            self.conflict_clear_counter = 0
+            self.last_conflict_actor_id = actor_conflict.id if actor_conflict else None
+            if self._has_priority_over(actor_conflict):
+                # keep moving but capped speed
+                self.interaction_state = "PROCEED_CONFLICT"
+            else:
+                # yield with braking
+                self.interaction_state = "YIELD_BRAKE"
+        else:
+            self.conflict_clear_counter += 1
+            self.conflict_persist_counter = 0
+            if self.conflict_clear_counter >= cfg['clear_hysteresis']:
+                self.interaction_state = "NORMAL"
+                self.last_conflict_actor_id = None
+
+        self.interaction_state_timer += 1
 
     def overtake_management(self, obstacle_vehicle):
         """
@@ -856,12 +1062,56 @@ class BehaviorAgent(object):
         else:
             self.overtake_allowed = True and self.overtake_allowed_origin
 
+        # Debug: dump waypoint buffer and ego lane before path generation
+        try:
+            if self._local_planner.debug:
+                ego_waypoint = self._map.get_waypoint(self._ego_pos.location)
+                print(f"[Agent {self.vehicle.id}] Ego waypoint lane_id={ego_waypoint.lane_id} loc=({ego_waypoint.transform.location.x:.2f},{ego_waypoint.transform.location.y:.2f})")
+                wb = list(self.get_local_planner().get_waypoint_buffer())[:8]
+                print(f"[Agent {self.vehicle.id}] Waypoint buffer (first {len(wb)}):")
+                for i, (wp, _) in enumerate(wb):
+                    loc = wp.transform.location
+                    print(f"  [{i}] lane={wp.lane_id} junction={wp.is_junction} loc=({loc.x:.2f},{loc.y:.2f})")
+        except Exception:
+            # safe-guard: don't break planner if debug printing fails
+            pass
+
         # Path generation based on the global route
         rx, ry, rk, ryaw = self._local_planner.generate_path()
 
         # check whether lane change is allowed
         self.lane_change_allowed = self.check_lane_change_permission(lane_change_allowed, collision_detector_enabled,
                                                                      rk)
+
+        # Predictive conflict check (oncoming / merge) using short-horizon trajectories
+        conflict, ttc_min, actor_conflict, oncoming = self._predictive_conflict(
+            rx, ry, self._ego_speed)
+        self._update_interaction_state(conflict, ttc_min, actor_conflict)
+        interaction_cap_speed = None
+        ttc_str = f"{ttc_min:.2f}" if ttc_min is not None else "N/A"
+        if self.interaction_state == "YIELD_BRAKE":
+            print(f"[Agent {self.vehicle.id}] PredictiveConflict: YIELD_BRAKE (ttc={ttc_str}s) actor={actor_conflict.id if actor_conflict else 'N/A'}")
+            if self._local_planner.debug or self.debug:
+                self._draw_conflict_debug(actor_conflict, ttc_min)
+            self._comm_manager.buffer_planning(self._agent_id, (0, None))
+            return
+        elif self.interaction_state == "PROCEED_CONFLICT":
+            # allow a higher cap when the commanded target speed is above the base cap
+            base_cap = self.predictive_cfg['proceed_cap_kmh']
+            # if the vehicle manager set a per-vehicle constant speed, prefer not to clip below it
+            requested = getattr(self, '_requested_target_speed_kmh', None)
+            if requested is None:
+                requested = getattr(self, '_target_speed', None)
+            if requested is not None:
+                try:
+                    interaction_cap_speed = max(base_cap, float(requested))
+                except Exception:
+                    interaction_cap_speed = base_cap
+            else:
+                interaction_cap_speed = base_cap
+            print(f"[Agent {self.vehicle.id}] PredictiveConflict: PROCEED_CAP (ttc={ttc_str}s cap={interaction_cap_speed} km/h, base={base_cap} km/h, requested={requested}) actor={actor_conflict.id if actor_conflict else 'N/A'}")
+            if self._local_planner.debug or self.debug:
+                self._draw_conflict_debug(actor_conflict, ttc_min)
 
         # 3. Collision check
         is_hazard = False
@@ -935,6 +1185,8 @@ class BehaviorAgent(object):
                 return
 
             target_speed = self.car_following_manager(obstacle_vehicle, distance, target_speed)
+            if interaction_cap_speed is not None:
+                target_speed = min(target_speed, interaction_cap_speed)
             print(f"[Agent {self.vehicle.id}] Action: CAR_FOLLOWING (target_speed={target_speed:.1f})")
             target_speed, target_loc = self._local_planner.run_step(
                 rx, ry, rk, target_speed=target_speed)
@@ -943,6 +1195,8 @@ class BehaviorAgent(object):
             return
 
         # 8. Normal behavior
+        if interaction_cap_speed is not None:
+            target_speed = interaction_cap_speed if target_speed is None else min(target_speed, interaction_cap_speed)
         print(f"[Agent {self.vehicle.id}] Action: NORMAL_DRIVING (target_speed={target_speed if target_speed else self.max_speed - self.speed_lim_dist:.1f})")
         target_speed, target_loc = self._local_planner.run_step(
             rx, ry, rk, target_speed=self.max_speed - self.speed_lim_dist

@@ -197,6 +197,14 @@ class VehicleManager(DynamicManager):
         # Prefer explicit per-vehicle constant speed override if set, else use
         # the target_speed passed in, else planner defaults
         ts = self._constant_speed_kmh if self._constant_speed_kmh is not None else target_speed
+        # Surface requested speed to behavior agent so predictive cap can respect it
+        try:
+            if hasattr(self.planner, '_requested_target_speed_kmh'):
+                self.planner._requested_target_speed_kmh = ts
+            if hasattr(self.controller, '_requested_target_speed_kmh'):
+                self.controller._requested_target_speed_kmh = ts
+        except Exception:
+            pass
         self.planner.run_step(target_speed=ts)
 
     def update_control(self, 
