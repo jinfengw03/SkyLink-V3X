@@ -596,7 +596,7 @@ def build_vehicle_mask_on_grid(objects: dict, grid: BEVGrid):
     veh_label_map = np.zeros((H, W), dtype=np.int32)
     relaxed_used = False
     if objects is None or len(objects) == 0:
-        return veh_mask
+        return veh_mask, veh_label_map, relaxed_used
     def rasterize(entries, label_with_actor_id: bool = False):
         for act_id, entry in entries:
             if not isinstance(entry, dict):
@@ -672,22 +672,43 @@ def build_instance_to_actor_map(objects: dict, id_map: np.ndarray, camera_pose, 
         x1, y1, x2, y2 = bbox
         crop = id_map[y1:y2, x1:x2]
         if crop.size == 0:
+            # fallback: still try center-point sampling below
+            crop = None
+        if crop is not None:
+            vals, counts = np.unique(crop, return_counts=True)
+            mask = vals > 0
+            vals = vals[mask]
+            counts = counts[mask]
+            if vals.size > 0:
+                inst = int(vals[np.argmax(counts)])
+                pix = int(counts.max())
+                if inst not in inst2actor or pix > inst2actor[inst][1]:
+                    try:
+                        aid = int(actor_id)
+                    except Exception:
+                        # keys may be strings
+                        aid = int(actor_id)
+                    inst2actor[inst] = (aid, pix)
+                continue
+        # Fallback: sample center pixel
+        try:
+            loc = entry.get('location', None)
+            if loc is None or len(loc) < 3:
+                continue
+            uv = world_points_to_image(np.array([[loc[0], loc[1], loc[2]]], dtype=np.float32), camera_pose, K)
+            if uv.shape[0] == 0:
+                continue
+            u = int(np.round(uv[0, 0])); v = int(np.round(uv[0, 1]))
+            if 0 <= u < w and 0 <= v < h:
+                inst = int(id_map[v, u])
+                if inst > 0 and inst not in inst2actor:
+                    try:
+                        aid = int(actor_id)
+                    except Exception:
+                        aid = int(actor_id)
+                    inst2actor[inst] = (aid, 1)
+        except Exception:
             continue
-        vals, counts = np.unique(crop, return_counts=True)
-        mask = vals > 0
-        vals = vals[mask]
-        counts = counts[mask]
-        if vals.size == 0:
-            continue
-        inst = int(vals[np.argmax(counts)])
-        pix = int(counts.max())
-        if inst not in inst2actor or pix > inst2actor[inst][1]:
-            try:
-                aid = int(actor_id)
-            except Exception:
-                # keys may be strings
-                aid = int(actor_id)
-            inst2actor[inst] = (aid, pix)
     return inst2actor
 
 
@@ -716,6 +737,23 @@ def is_first_blocker_on_ray(grid: BEVGrid, occ: np.ndarray, veh_label_map: np.nd
             return veh_label_map is not None and veh_label_map[r, c] == int(actor_id)
         d += step
     return False
+
+
+def transform_objects_to_local(objects: dict, T_world_to_local: np.ndarray) -> dict:
+    """Transform all object locations in the dictionary to a local frame."""
+    import copy
+    local_objects = copy.deepcopy(objects)
+    for aid, entry in local_objects.items():
+        if not isinstance(entry, dict) or 'location' not in entry:
+            continue
+        loc = entry['location']
+        try:
+            T_world = SensorTransformer.cords_to_transform_matrix(loc)
+            T_local = T_world_to_local @ T_world
+            entry['location'] = matrix_to_cords(T_local)
+        except Exception:
+            continue
+    return local_objects
 
 
 def generate_for_scene(scene_folder: str, config: Dict):
@@ -747,29 +785,68 @@ def generate_for_scene(scene_folder: str, config: Dict):
             print(f"[Visibility]   Skip: no drone agent found in {ts_name}")
             continue
         drone_path = os.path.join(ts_path, drone_agent)
-        # Load drone inst ID map; fallback scan if named sensor missing
-        id_map_file = os.path.join(drone_path, f"{config['drone_seg_name']}_id_map.npy")
+        # Load drone inst ID map; fallback scan if named sensor missing. Track which sensor produced it.
+        id_map_sensor_name = config['drone_seg_name']
+        id_map_file = os.path.join(drone_path, f"{id_map_sensor_name}_id_map.npy")
         if not os.path.exists(id_map_file):
             # fallback: find any *_id_map.npy
-            candidates = [f for f in os.listdir(drone_path) if f.endswith('_id_map.npy')]
+            candidates = sorted([f for f in os.listdir(drone_path) if f.endswith('_id_map.npy')])
             if candidates:
                 id_map_file = os.path.join(drone_path, candidates[0])
-                print(f"[Visibility]   Using fallback id_map: {os.path.basename(id_map_file)}")
+                id_map_sensor_name = os.path.basename(id_map_file).replace('_id_map.npy', '')
+                print(f"[Visibility]   Using fallback id_map from sensor '{id_map_sensor_name}': {os.path.basename(id_map_file)}")
             else:
                 print(f"[Visibility]   Skip: no id_map file in {drone_path}")
                 continue
         id_map = np.load(id_map_file)
         h_ids, w_ids = id_map.shape
-    # Load drone intrinsics and camera cords
+        try:
+            nonzero_labels = np.unique(id_map[id_map > 0])
+            print(f"[Visibility]   id_map sensor='{id_map_sensor_name}' labels: {len(nonzero_labels)} unique (min={int(nonzero_labels.min()) if nonzero_labels.size else 'n/a'}, max={int(nonzero_labels.max()) if nonzero_labels.size else 'n/a'})")
+        except Exception:
+            pass
+    # Load drone intrinsics and camera cords, aligned to the id_map sensor when possible
         drone_meta = load_metadata(os.path.join(drone_path, 'metadata.pkl'))
-        cam_meta = drone_meta.get(config['drone_seg_name'], drone_meta.get(config['drone_rgb_name'], {}))
+        cam_meta = drone_meta.get(id_map_sensor_name, None)
+        if cam_meta is None:
+            cam_meta = drone_meta.get(config['drone_seg_name'], None)
+        if cam_meta is None:
+            cam_meta = drone_meta.get(config['drone_rgb_name'], {})
+        # Inject id_map resolution when metadata is missing image size so intrinsics aren't degenerate
+        try:
+            img_w_meta = int(cam_meta.get('image_size_x', 0) or 0)
+            img_h_meta = int(cam_meta.get('image_size_y', 0) or 0)
+            if img_w_meta <= 0 or img_h_meta <= 0:
+                cam_meta = dict(cam_meta)  # copy to avoid mutating source
+                cam_meta['image_size_x'] = int(w_ids)
+                cam_meta['image_size_y'] = int(h_ids)
+                img_w_meta, img_h_meta = w_ids, h_ids
+        except Exception:
+            img_w_meta = img_h_meta = 0
         K = get_intrinsics_from_meta(cam_meta)
         camera_rel_cords = cam_meta.get('cords', None)
         if camera_rel_cords is None:
             # try rgb camera if seg not present
             cam_meta = drone_meta.get(config['drone_rgb_name'], {})
+            # if that also lacks size, fill from id_map
+            try:
+                iw = int(cam_meta.get('image_size_x', 0) or 0)
+                ih = int(cam_meta.get('image_size_y', 0) or 0)
+                if iw <= 0 or ih <= 0:
+                    cam_meta = dict(cam_meta)
+                    cam_meta['image_size_x'] = int(w_ids)
+                    cam_meta['image_size_y'] = int(h_ids)
+            except Exception:
+                pass
             K = get_intrinsics_from_meta(cam_meta)
             camera_rel_cords = cam_meta.get('cords', None)
+            img_w_meta = int(cam_meta.get('image_size_x', 0) or img_w_meta)
+            img_h_meta = int(cam_meta.get('image_size_y', 0) or img_h_meta)
+        try:
+            if (img_w_meta, img_h_meta) and (img_w_meta != w_ids or img_h_meta != h_ids):
+                print(f"[Visibility]   Warning: id_map shape {(w_ids, h_ids)} differs from camera meta ({img_w_meta}, {img_h_meta}); projection may misalign")
+        except Exception:
+            pass
         # Compose to world cords using drone odometry (ego_pos)
         odom = drone_meta.get('odometry', {})
         drone_world_cords = odom.get('ego_pos', None)
@@ -783,6 +860,10 @@ def generate_for_scene(scene_folder: str, config: Dict):
         T_actor = SensorTransformer.cords_to_transform_matrix(drone_world_cords)
         T_cam_rel = SensorTransformer.cords_to_transform_matrix(camera_rel_cords)
         T_cam_world = T_actor @ T_cam_rel
+        
+        # Path B: Compute transform to drone local frame
+        T_world_to_drone = np.linalg.inv(T_actor)
+        T_cam_local = T_cam_rel # Camera pose in drone local frame is just its relative pose
 
         # Try copying world_to_drone.npy to timestamp root for convenience (if available)
         try:
@@ -803,6 +884,9 @@ def generate_for_scene(scene_folder: str, config: Dict):
         else:
             with open(obj_pkl, 'rb') as f:
                 objects = pickle.load(f)
+        
+        # Transform objects to drone local frame for Path B
+        objects_local = transform_objects_to_local(objects, T_world_to_drone)
 
         # Progress: how many actors in id_map
         # print(f"[Visibility] {ts_name}: id_map present, unique actors: {len(np.unique(id_map))}")
@@ -945,7 +1029,11 @@ def generate_for_scene(scene_folder: str, config: Dict):
             else:
                 points_world = points
 
-            # Build BEV grid around the vehicle
+            # Path B: Transform points to drone local frame
+            pts_homog = np.hstack([points_world, np.ones((points_world.shape[0], 1), dtype=np.float32)])
+            points_local = (T_world_to_drone @ pts_homog.T).T[:, :3]
+
+            # Build BEV grid around the DRONE (Path B)
             # Read vehicle pose from metadata (prefer LiDAR pose x,y)
             ego_cords = None
             # Use odometry for ego_xy (world), not sensor-relative cords
@@ -961,53 +1049,71 @@ def generate_for_scene(scene_folder: str, config: Dict):
                 ego_pos = obj['location']
                 ego_xy = (ego_pos[0], ego_pos[1])
 
+            # Transform vehicle position to drone local frame for LOS source
+            # We use a dummy Z=0 for the XY transformation, then handle ground_z separately
+            veh_pos_homog = np.array([ego_xy[0], ego_xy[1], 0.0, 1.0], dtype=np.float32)
+            veh_pos_local = (T_world_to_drone @ veh_pos_homog)[:3]
+            ego_xy_local = (veh_pos_local[0], veh_pos_local[1])
+
             res = config.get('bev_resolution', 0.5)
             size = tuple(config.get('bev_size', [512, 512]))
-            origin_xy = (ego_xy[0] - size[1]*res/2.0, ego_xy[1] - size[0]*res/2.0)
+            # Center at (0,0) in drone local frame
+            origin_xy = (-size[1]*res/2.0, -size[0]*res/2.0)
             grid = BEVGrid(origin_xy, size, res)
 
-            # Determine ground height per agent if requested (used for both occupancy and projection)
-            ground_z = config.get('ground_z', None)
-            if ground_z is None and config.get('estimate_ground_z', True):
-                ground_z = estimate_ground_z_from_lidar(points_world)
-            if ground_z is None:
-                ground_z = 0.0
+            # Determine ground height per agent in world frame
+            ground_z_world = config.get('ground_z', None)
+            if ground_z_world is None and config.get('estimate_ground_z', True):
+                ground_z_world = estimate_ground_z_from_lidar(points_world)
+            if ground_z_world is None:
+                ground_z_world = 0.0
+
+            # Determine ground height per agent in drone local frame
+            ground_z_local = config.get('ground_z', None)
+            if ground_z_local is None and config.get('estimate_ground_z', True):
+                ground_z_local = estimate_ground_z_from_lidar(points_local)
+            if ground_z_local is None:
+                # Fallback: transform world ground_z to local
+                ground_pt_world = np.array([ego_xy[0], ego_xy[1], ground_z_world, 1.0], dtype=np.float32)
+                ground_z_local = (T_world_to_drone @ ground_pt_world)[2]
 
             # Build occupancy with ground-relative z and optional ego clear radius and ego footprint clearing
-            clear_polys_world = None
+            clear_polys_local = None
             if config.get('ego_clear_polygon', False):
                 # Build an approximate ego rectangle around the LiDAR/vehicle footprint
                 # If we have the object's extent, use that; else default to a 2m x 1m box
                 try:
-                    obj = objects.get(actor_id, None)
+                    obj = objects_local.get(actor_id, None)
                     if obj is not None and 'extent' in obj:
                         ex, ey, _ = obj['extent']
                     else:
                         ex, ey = 1.0, 0.5
                 except Exception:
                     ex, ey = 1.0, 0.5
-                # Vehicle pose in world
+                # Vehicle pose in drone local frame
                 try:
-                    if ego_pos is None or len(ego_pos) < 6:
-                        ego_pos = [ego_xy[0], ego_xy[1], ground_z, 0, 0, 0]
-                    T_vehicle = SensorTransformer.cords_to_transform_matrix(ego_pos)
+                    ego_pos_local = objects_local.get(actor_id, {}).get('location', None)
+                    if ego_pos_local is None:
+                        ego_pos_local = [ego_xy_local[0], ego_xy_local[1], ground_z_local, 0, 0, 0]
+                    T_vehicle_local = SensorTransformer.cords_to_transform_matrix(ego_pos_local)
                 except Exception:
-                    T_vehicle = np.eye(4, dtype=np.float32)
+                    T_vehicle_local = np.eye(4, dtype=np.float32)
                 rect_vehicle = np.array([
                     [ ex,  ey, 0, 1],
                     [-ex,  ey, 0, 1],
                     [-ex, -ey, 0, 1],
                     [ ex, -ey, 0, 1],
                 ], dtype=np.float32)
-                rect_world = (T_vehicle @ rect_vehicle.T).T[:, :2]
-                clear_polys_world = [rect_world]
+                rect_local = (T_vehicle_local @ rect_vehicle.T).T[:, :2]
+                clear_polys_local = [rect_local]
 
             # Vehicle mask for optional inclusion of first blocker
             veh_mask = None
             veh_label_map = None
             include_first_blocker = bool(config.get('include_first_vehicle_blocker', False))
             if include_first_blocker:
-                veh_mask, veh_label_map, veh_mask_relaxed = build_vehicle_mask_on_grid(objects, grid)
+                # Use objects_local for rasterization in drone frame
+                veh_mask, veh_label_map, veh_mask_relaxed = build_vehicle_mask_on_grid(objects_local, grid)
                 # If labels are relaxed and strict behavior is desired, disable inclusion for safety
                 if veh_mask_relaxed and not bool(config.get('allow_relaxed_vehicle_blocker', False)):
                     veh_label_map = None
@@ -1020,19 +1126,19 @@ def generate_for_scene(scene_folder: str, config: Dict):
             blocker_hit_counts = {}
             if label_type in ('lidar_los', 'fused_union', 'fused_intersection'):
                 occ = build_occupancy_from_lidar(
-                    points_world,
+                    points_local,
                     grid,
                     z_thresh=config.get('z_thresh', 0.5),
-                    ground_z=ground_z,
-                    ego_xy=ego_xy,
+                    ground_z=ground_z_local,
+                    ego_xy=ego_xy_local,
                     clear_radius=config.get('ego_clear_radius', None),
-                    clear_polygons_world=clear_polys_world,
+                    clear_polygons_world=clear_polys_local,
                     clear_margin_m=config.get('ego_clear_margin', None),
                 )
                 vis_bev_lidar, blocker_ids, blocker_hit_counts = los_visibility_from_occupancy(
                     grid,
                     occ,
-                    ego_xy,
+                    ego_xy_local,
                     max_range=config.get('max_range', 120.0),
                     step=res,
                     vehicle_label_map=veh_label_map,
@@ -1042,12 +1148,14 @@ def generate_for_scene(scene_folder: str, config: Dict):
             vis_bev_cam = None
             if label_type in ('camera_depth', 'fused_union', 'fused_intersection'):
                 # camera-based visibility from vehicle depth sensors
+                # Note: camera_depth_visibility_on_bev needs to be updated to use local pose
+                ego_pos_local = objects_local.get(actor_id, {}).get('location', None)
                 vis_bev_cam = camera_depth_visibility_on_bev(
                     agent_folder=agent_folder,
                     meta=meta,
                     grid=grid,
-                    ground_z=ground_z,
-                    ego_pos=ego_pos,
+                    ground_z=ground_z_local,
+                    ego_pos=ego_pos_local,
                     sample_stride=int(config.get('depth_sample_stride', 6)),
                     max_depth_m=float(config.get('depth_max_m', 150.0)),
                     max_range_m=float(config.get('max_range', 120.0)),
@@ -1100,13 +1208,13 @@ def generate_for_scene(scene_folder: str, config: Dict):
             if include_first_blocker and veh_label_map is not None and occ is None:
                 try:
                     occ = build_occupancy_from_lidar(
-                        points_world,
+                        points_local,
                         grid,
                         z_thresh=config.get('z_thresh', 0.5),
-                        ground_z=ground_z,
-                        ego_xy=ego_xy,
+                        ground_z=ground_z_local,
+                        ego_xy=ego_xy_local,
                         clear_radius=config.get('ego_clear_radius', None),
-                        clear_polygons_world=clear_polys_world,
+                        clear_polygons_world=clear_polys_local,
                         clear_margin_m=config.get('ego_clear_margin', None),
                     )
                 except Exception:
@@ -1125,7 +1233,7 @@ def generate_for_scene(scene_folder: str, config: Dict):
                         actor_id=actor_id,
                         vis_bev=vis_bev,
                         grid=grid,
-                        ground_z=ground_z,
+                        ground_z=ground_z_local,
                         blocker_ids=blocker_ids if config.get('include_first_vehicle_blocker', False) else [],
                         blocker_hit_counts=blocker_hit_counts if config.get('include_first_vehicle_blocker', False) else {},
                         meta_extra=meta_extra,
@@ -1136,11 +1244,11 @@ def generate_for_scene(scene_folder: str, config: Dict):
             # 2) Existing: project to drone image (for visualization videos)
             if config.get('filled_projection', True):
                 mask = bev_mask_to_drone_mask_filled(
-                    vis_bev, origin_xy, res, T_cam_world, K, img_w=w_ids, img_h=h_ids, ground_z=ground_z
+                    vis_bev, origin_xy, res, T_cam_local, K, img_w=w_ids, img_h=h_ids, ground_z=ground_z_local
                 )
             else:
                 mask = bev_mask_to_drone_mask(
-                    vis_bev, origin_xy, res, T_cam_world, K, img_w=w_ids, img_h=h_ids, ground_z=ground_z
+                    vis_bev, origin_xy, res, T_cam_local, K, img_w=w_ids, img_h=h_ids, ground_z=ground_z_local
                 )
 
             # If requested, also mark first-blocker vehicles as visible by projecting their GT 3D boxes into the drone image
@@ -1152,11 +1260,11 @@ def generate_for_scene(scene_folder: str, config: Dict):
                 step = res
                 filled_bboxes = []  # list of (x1,y1,x2,y2)
                 def fill_actor_bbox(aid: int):
-                    entry = objects.get(aid, None)
+                    entry = objects_local.get(aid, None)
                     if not isinstance(entry, dict):
                         return False
                     # Prefer oriented polygon fill from projected 3D bbox to preserve direction
-                    poly = project_bbox_polygon_from_object(entry, T_cam_world, K, img_w, img_h)
+                    poly = project_bbox_polygon_from_object(entry, T_cam_local, K, img_w, img_h)
                     if poly is not None and poly.shape[0] >= 3:
                         try:
                             import cv2  # type: ignore
@@ -1166,7 +1274,7 @@ def generate_for_scene(scene_folder: str, config: Dict):
                         except Exception:
                             pass
                     # Fallback to axis-aligned bbox if polygon path fails
-                    bbox = compute_bbox2d_from_object(entry, T_cam_world, K, img_w, img_h)
+                    bbox = compute_bbox2d_from_object(entry, T_cam_local, K, img_w, img_h)
                     if bbox is None:
                         return False
                     x1, y1, x2, y2 = bbox
@@ -1181,22 +1289,22 @@ def generate_for_scene(scene_folder: str, config: Dict):
                             used_ids.append(int(bid))
                 else:
                     # Relaxed: iterate GT vehicles, check first-blocker along ray to their center
-                    for k, entry in objects.items():
+                    for k, entry in objects_local.items():
                         if not isinstance(entry, dict):
                             continue
                         t = entry.get('type', entry.get('category', '')).lower()
                         if ('vehicle' not in t) and ('car' not in t) and ('truck' not in t) and ('bus' not in t):
                             continue
-                        # Compute vehicle center XY from 3D bbox center in world
+                        # Compute vehicle center XY from 3D bbox center in local frame
                         try:
                             loc = entry['location']
                             center = entry['center']
                         except Exception:
                             continue
-                        T_actor = SensorTransformer.cords_to_transform_matrix(loc)
+                        T_actor_local = SensorTransformer.cords_to_transform_matrix(loc)
                         T_bb_rel = SensorTransformer.cords_to_transform_matrix(center)
-                        bb_world = T_actor @ T_bb_rel
-                        cx, cy = float(bb_world[0,3]), float(bb_world[1,3])
+                        bb_local = T_actor_local @ T_bb_rel
+                        cx, cy = float(bb_local[0,3]), float(bb_local[1,3])
                         # Verify first blocker on ray
                         try:
                             aid = int(k)
@@ -1204,7 +1312,7 @@ def generate_for_scene(scene_folder: str, config: Dict):
                             continue
                         if veh_label_map is not None:
                             # If we do have labels but blocker_ids empty (e.g., strict gating), verify per-ray
-                            if not is_first_blocker_on_ray(grid, occ, veh_label_map, ego_xy, (cx, cy), aid, step):
+                            if not is_first_blocker_on_ray(grid, occ, veh_label_map, ego_xy_local, (cx, cy), aid, step):
                                 continue
                         else:
                             # No labels: cannot safely verify
@@ -1258,7 +1366,8 @@ def generate_for_scene(scene_folder: str, config: Dict):
                     'lidar_pose_relative': lidar_cords if lidar_cords is not None else None,
                     'camera_image_size': [int(cam_meta.get('image_size_x', 0) or 0), int(cam_meta.get('image_size_y', 0) or 0)],
                     'ego_xy': [float(ego_xy[0]), float(ego_xy[1])],
-                    'ground_z': float(ground_z),
+                    'ground_z_world': float(ground_z_world),
+                    'ground_z_local': float(ground_z_local),
                     'lidar_proj_stats': proj_stats,
                     'bev_occ_nonzero': int(np.count_nonzero(occ)),
                     'bev_vis_nonzero': int(np.count_nonzero(vis_bev)),
