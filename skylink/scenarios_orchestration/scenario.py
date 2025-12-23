@@ -2276,6 +2276,21 @@ class Scenario(BasicScenario):
                 numeric_id = int(numeric_id)
 
                 self.data_logger.set_path(self._log_start_time, numeric_id, ts)
+                # Save world objects once per timestamp for GT box export (objects.pkl)
+                if not hasattr(self, "_objects_logged_ts"):
+                    self._objects_logged_ts = set()
+                if ts not in self._objects_logged_ts:
+                    detected = []
+                    try:
+                        actors = world.get_actors().filter("vehicle.*")
+                        detected = [{"actor": a} for a in actors]
+                    except Exception as _e:
+                        print(f"[ScenarioLogging] collecting actors for objects.pkl failed: {_e}")
+                    try:
+                        self.data_logger.save_objects(detected)
+                        self._objects_logged_ts.add(ts)
+                    except Exception as _e:
+                        print(f"[ScenarioLogging] save_objects failed: {_e}")
                 self.data_logger.save_agent_data(numeric_id, buf)
             except Exception as _e:
                 print(f"[ScenarioLogging] save_agent_data failed for {agent_key}: {_e}")
