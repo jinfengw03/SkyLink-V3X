@@ -38,4 +38,7 @@ sensors:
       dropoff_zero_intensity: 0.0
       noise_stddev: 0.0
 detection: "gt"
+perception_scope: "local"
+local_detection:
+  radius: 20.0
 detection_model_config: null

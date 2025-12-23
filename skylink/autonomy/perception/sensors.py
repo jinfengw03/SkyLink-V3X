@@ -13,6 +13,31 @@ class PerceptionSensor(ABC):
         self._timestamp = None
         self._frame = None
 
+    @staticmethod
+    def _parse_pos(sensor_config):
+        """Extract (location, rotation) from sensor_config.pos with an explicit order.
+
+        By default we preserve the legacy order used in this file (pitch, yaw, roll)
+        to avoid breaking existing configs. If a config provides `pos_order="roll_yaw_pitch"`
+        we interpret the angles in that order, which matches SensorTransformer and the
+        visibility tooling ([x, y, z, roll, yaw, pitch]).
+        """
+        pos = getattr(sensor_config, 'pos', None)
+        if pos is None or len(pos) != 6:
+            raise ValueError("sensor_config.pos must be a 6-element list [x,y,z,*,*,*]")
+
+        order = getattr(sensor_config, 'pos_order', 'pitch_yaw_roll')
+        x, y, z = pos[0], pos[1], pos[2]
+
+        if order == 'roll_yaw_pitch':
+            roll, yaw, pitch = pos[3], pos[4], pos[5]
+        elif order == 'pitch_yaw_roll':
+            pitch, yaw, roll = pos[3], pos[4], pos[5]
+        else:
+            raise ValueError(f"Unsupported pos_order '{order}'. Use 'pitch_yaw_roll' or 'roll_yaw_pitch'.")
+
+        return (x, y, z), (pitch, yaw, roll)
+
     def spawn(self, world, attach_to, sensor_config):
         """
         Spawn a sensor in CARLA.
@@ -23,16 +48,9 @@ class PerceptionSensor(ABC):
             sensor_config: Configuration object/struct for sensor attributes.
         """
         blueprint = self.get_blueprint(world, sensor_config)
-        carla_location = carla.Location(
-            x=sensor_config.pos[0], 
-            y=sensor_config.pos[1],
-            z=sensor_config.pos[2]
-        )
-        carla_rotation = carla.Rotation(
-            pitch=sensor_config.pos[3],
-            yaw=sensor_config.pos[4],
-            roll=sensor_config.pos[5]
-        )
+        (x, y, z), (pitch, yaw, roll) = self._parse_pos(sensor_config)
+        carla_location = carla.Location(x=x, y=y, z=z)
+        carla_rotation = carla.Rotation(pitch=pitch, yaw=yaw, roll=roll)
         self._transform = carla.Transform(carla_location, carla_rotation)
         self._sensor = world.spawn_actor(blueprint, self._transform, attach_to=attach_to)
         self.listen()

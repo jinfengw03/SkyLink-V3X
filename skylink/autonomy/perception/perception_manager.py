@@ -120,6 +120,9 @@ class PerceptionManager(ABC):
         """
         # TODO: Only detect objects within sensor range
         detected_objects = []
+        perception_scope = self._config.get('perception_scope', 'global')
+        local_detection_cfg = self._config.get('local_detection') or {}
+        local_radius = float(local_detection_cfg.get('radius', 50.0))
         if self._use_gt:
             all_actors = self._carla_world.get_actors()
             
@@ -130,6 +133,9 @@ class PerceptionManager(ABC):
                     obj_class = actor.type_id
                     if not OBJECT_CONFIG.is_blueprint_object(obj_class):
                         continue
+                    if perception_scope == 'local':
+                        if actor.get_location().distance(self._actor.get_location()) > local_radius:
+                            continue
                     obj_position = actor.get_location()
                     obj_velocity = actor.get_velocity()
                     detected_objects.append({

@@ -52,3 +52,6 @@ sensors:
   #     noise_stddev: 0.0
 detection: "gt"
 detection_model_config: null
+perception_scope: "local"
+local_detection:
+  radius: 20.0
