@@ -44,55 +44,105 @@ def extract_ts_index(name: str) -> Optional[int]:
     return int(m.group(1)) if m else None
 
 
+def to_r_y_p_order(cords_meta: List[float]) -> List[float]:
+    """Metadata stores [x, y, z, pitch, roll, yaw]; convert to [x, y, z, roll, yaw, pitch]."""
+    if len(cords_meta) < 6:
+        return cords_meta
+    x, y, z, pitch, roll, yaw = cords_meta[:6]
+    return [x, y, z, roll, yaw, pitch]
+
+
 # removed: legacy cords_to_T; use cords_to_T_with_order instead
 
 
+# def cords_to_T_with_order(cords: List[float], angle_order: str = 'roll-yaw-pitch', cords_field_order: str = 'r-y-p') -> np.ndarray:
+#     """
+#     Build SE3 from cords with configurable Euler order.
+#     cords expected shape: [x, y, z, roll, yaw, pitch] in degrees.
+
+#     angle_order options:
+#     - 'roll-yaw-pitch': R = Rz(yaw) @ Ry(pitch) @ Rx(roll)  (default, matches legacy cords_to_T)
+#     - 'roll-pitch-yaw': R = Ry(pitch) @ Rz(yaw) @ Rx(roll)
+#     """
+#     x, y, z = cords[0], cords[1], cords[2]
+#     # Determine which indices correspond to yaw/pitch in metadata
+#     # cords_field_order: 'r-y-p' means cords[3]=roll, cords[4]=yaw, cords[5]=pitch
+#     #                    'r-p-y' means cords[3]=roll, cords[4]=pitch, cords[5]=yaw
+#     roll = cords[3]
+#     if cords_field_order == 'r-p-y':
+#         pitch = cords[4]; yaw = cords[5]
+#     else:  # 'r-y-p'
+#         yaw = cords[4]; pitch = cords[5]
+
+#     r = np.deg2rad(roll); yv = np.deg2rad(yaw); p = np.deg2rad(pitch)
+#     cr, sr = np.cos(r), np.sin(r)
+#     cy, sy = np.cos(yv), np.sin(yv)
+#     cp, sp = np.cos(p), np.sin(p)
+
+#     # Rx, Ry, Rz components
+#     Rx = np.array([[1, 0, 0],
+#                    [0, cr, -sr],
+#                    [0, sr, cr]], dtype=np.float64)
+#     Ry = np.array([[cp, 0, sp],
+#                    [0, 1, 0],
+#                    [-sp, 0, cp]], dtype=np.float64)
+#     Rz = np.array([[cy, -sy, 0],
+#                    [sy,  cy, 0],
+#                    [0,    0, 1]], dtype=np.float64)
+
+#     if angle_order == 'roll-pitch-yaw':
+#         R = Ry @ Rz @ Rx
+#     else:  # 'roll-yaw-pitch' (default)
+#         R = Rz @ Ry @ Rx
+
+#     T = np.eye(4, dtype=np.float64)
+#     T[:3, :3] = R
+#     T[0, 3] = x; T[1, 3] = y; T[2, 3] = z
+#     return T
+
 def cords_to_T_with_order(cords: List[float], angle_order: str = 'roll-yaw-pitch', cords_field_order: str = 'r-y-p') -> np.ndarray:
     """
-    Build SE3 from cords with configurable Euler order.
-    cords expected shape: [x, y, z, roll, yaw, pitch] in degrees.
-
-    angle_order options:
-    - 'roll-yaw-pitch': R = Rz(yaw) @ Ry(pitch) @ Rx(roll)  (default, matches legacy cords_to_T)
-    - 'roll-pitch-yaw': R = Ry(pitch) @ Rz(yaw) @ Rx(roll)
+    Build UE4 (CARLA) transform in its native LH convention.
+    Input cords after reorder: [x, y, z, roll, yaw, pitch].
+    No implicit handedness flip here; apply basis change separately via S_FLIP_Y / flip_* helpers.
     """
     x, y, z = cords[0], cords[1], cords[2]
-    # Determine which indices correspond to yaw/pitch in metadata
-    # cords_field_order: 'r-y-p' means cords[3]=roll, cords[4]=yaw, cords[5]=pitch
-    #                    'r-p-y' means cords[3]=roll, cords[4]=pitch, cords[5]=yaw
-    roll = cords[3]
-    if cords_field_order == 'r-p-y':
-        pitch = cords[4]; yaw = cords[5]
-    else:  # 'r-y-p'
-        yaw = cords[4]; pitch = cords[5]
 
-    r = np.deg2rad(roll); yv = np.deg2rad(yaw); p = np.deg2rad(pitch)
+    # Extract raw angles
+    roll_carla = cords[3]
+    if cords_field_order == 'r-p-y':
+        pitch_carla = cords[4]; yaw_carla = cords[5]
+    else:
+        yaw_carla = cords[4]; pitch_carla = cords[5]
+
+    r = np.deg2rad(-roll_carla)
+    yv = np.deg2rad(yaw_carla)
+    p = np.deg2rad(-pitch_carla)
+
     cr, sr = np.cos(r), np.sin(r)
     cy, sy = np.cos(yv), np.sin(yv)
     cp, sp = np.cos(p), np.sin(p)
 
-    # Rx, Ry, Rz components
     Rx = np.array([[1, 0, 0],
-                   [0, cr, -sr],
-                   [0, sr, cr]], dtype=np.float64)
+                  [0, cr, -sr],
+                  [0, sr, cr]])
     Ry = np.array([[cp, 0, sp],
                    [0, 1, 0],
-                   [-sp, 0, cp]], dtype=np.float64)
+                   [-sp, 0, cp]])
     Rz = np.array([[cy, -sy, 0],
                    [sy,  cy, 0],
-                   [0,    0, 1]], dtype=np.float64)
-
+                   [0,    0, 1]])
+    
     if angle_order == 'roll-pitch-yaw':
         R = Ry @ Rz @ Rx
-    else:  # 'roll-yaw-pitch' (default)
+    else:  # 'roll-yaw-pitch'
         R = Rz @ Ry @ Rx
 
-    T = np.eye(4, dtype=np.float64)
+    T = np.eye(4)
     T[:3, :3] = R
     T[0, 3] = x; T[1, 3] = y; T[2, 3] = z
     return T
-
-
+    
 def rotmat_to_quat(R: np.ndarray) -> List[float]:
     # Returns [w,x,y,z] per nuScenes convention
     q = np.empty(4, dtype=np.float64)
@@ -198,6 +248,8 @@ def export_run(run_folder: Path,
                copy_mode: str,
                channel_map: Dict,
                category_map: Dict,
+               visibility_pkl_name: str,
+               keep_invisible: bool,
                max_frames: Optional[int] = None,
                nus_version: str = "v1.0-trainval",
                meta_root: Optional[Path] = None):
@@ -446,61 +498,22 @@ def export_run(run_folder: Path,
                 "modality": modality
                 })
 
-            # Calibrated sensor (sensor->ego extrinsics) and intrinsics for cameras
-            # Build sensor->ego from metadata cords using fixed conventions
-            # Conventions baked-in: cords are [x,y,z, roll, yaw, pitch] (r-y-p),
-            # angle order roll-yaw-pitch, and the cords encode ego->sensor (need to invert rotation only).
-            T_es_raw = cords_to_T_with_order(cords, 'roll-yaw-pitch', 'r-y-p')
+            # Calibrated sensor: metadata stores ego->sensor in UE4 (LH with pitch/yaw inverted),
+            # convert once to nuScenes (RH) and apply camera axis fix when needed.
+            reordered = cords
+            print(cords)
+            T_es_raw = cords_to_T_with_order(reordered, 'roll-yaw-pitch', 'r-y-p')
             R_es = T_es_raw[:3, :3]
             t_es = T_es_raw[:3, 3]
-            # Invert ONLY the rotation (rotation needs to be inverted for sensor->ego)
-            # Translation represents sensor POSITION in ego frame, use directly
-            R_carla = R_es.T
-            t_carla = t_es  # Use position directly, not inverted!
-            # Convert to nuScenes right-handed frame; apply camera axis fix for cameras
+
             if modality == 'camera':
-                # Basis-change for target (ego): Unreal -> nuScenes uses a handedness flip on Y.
-                # For the source (camera) frame: Unreal camera axes -> CV camera axes via R_FIX_CAM.
-                # General rule: R_new = C_target * R_old * C_source^{-1}
-                # Here: C_target = S_FLIP_Y, C_source = R_FIX_CAM (CV_from_Unreal), so C_source^{-1} = R_FIX_CAM.T
-                
-                # Per-camera correction: yaw angle affects how handedness flip interacts with rotation
-                # Extract yaw from original metadata to determine correction
-                yaw_deg = cords[4]  # cords are [x, y, z, roll, yaw, pitch]
-                
-                # Base transform works for yaw=0° (CAM_FRONT, CAM_DOWN)
-                R_nus = (S_FLIP_Y @ R_carla) @ R_FIX_CAM.T
-                
-                # Apply yaw-specific correction for non-zero yaw cameras
-                if abs(yaw_deg - 90.0) < 1.0:  # CAM_LEFT (yaw=90°)
-                    # Need to negate yaw effect after handedness flip
-                    R_yaw_correction = np.array([
-                        [0, -1, 0],
-                        [1, 0, 0],
-                        [0, 0, 1]
-                    ], dtype=np.float64)
-                    R_nus = R_nus @ R_yaw_correction
-                elif abs(yaw_deg + 90.0) < 1.0:  # CAM_RIGHT (yaw=-90°)
-                    # Need to negate yaw effect after handedness flip
-                    R_yaw_correction = np.array([
-                        [0, 1, 0],
-                        [-1, 0, 0],
-                        [0, 0, 1]
-                    ], dtype=np.float64)
-                    R_nus = R_nus @ R_yaw_correction
-                elif abs(abs(yaw_deg) - 180.0) < 1.0:  # CAM_BACK (yaw=±180°)
-                    # Need to negate yaw effect after handedness flip
-                    R_yaw_correction = np.array([
-                        [-1, 0, 0],
-                        [0, -1, 0],
-                        [0, 0, 1]
-                    ], dtype=np.float64)
-                    R_nus = R_nus @ R_yaw_correction
-                
-                t_nus = flip_t_carla_to_nus(t_carla)
+                # Basis change: ego LH -> ego RH (S_FLIP_Y) and Unreal cam -> CV cam (R_FIX_CAM)
+                R_nus = (S_FLIP_Y @ R_es) @ R_FIX_CAM.T
+                t_nus = flip_t_carla_to_nus(t_es)
             else:
-                R_nus = flip_R_carla_to_nus(R_carla)
-                t_nus = flip_t_carla_to_nus(t_carla)
+                R_nus = flip_R_carla_to_nus(R_es)
+                t_nus = flip_t_carla_to_nus(t_es)
+
             q = rotmat_to_quat(R_nus)
             t = [float(t_nus[0]), float(t_nus[1]), float(t_nus[2])]
             calib_token = uuid5_str(NS, f"calib:{ego_aid}:{sname}")
@@ -637,7 +650,9 @@ def export_run(run_folder: Path,
                 # (nuScenes stores sample_data relation via sample_token; do not embed into sample row)
 
             # sample_annotation from timestamp objects.pkl
-            obj_pkl = ts / "objects.pkl"
+            obj_pkl = ts / visibility_pkl_name
+            if not obj_pkl.exists():
+                obj_pkl = ts / "objects.pkl"
             create_anns = not nus_version.endswith('test')
             if create_anns and obj_pkl.exists():
                 try:
@@ -653,11 +668,14 @@ def export_run(run_folder: Path,
                         aid = int(k)
                     except Exception:
                         continue
+                    visible_flag = entry.get('visible_to_drone', True)
+                    if (not visible_flag) and (not keep_invisible):
+                        continue
                     # 3D box pose
-                    loc = entry.get('location', None)
+                    loc = entry.get('location', None) or []
                     center = entry.get('center', [0, 0, 0, 0, 0, 0])
                     ext = entry.get('extent', [1, 0.5, 1])
-                    if loc is None or len(ext) < 3:
+                    if len(loc) < 6 or len(ext) < 3:
                         continue
                     # Compose world T of bbox center
                     T_actor = cords_to_T_with_order(loc, 'roll-yaw-pitch', 'r-y-p')
@@ -721,7 +739,7 @@ def export_run(run_folder: Path,
                         "rotation": q,
                         "num_lidar_pts": 1,
                         "num_radar_pts": 0,
-                        "visibility_token": "4",
+                        "visibility_token": "4" if visible_flag else "1",
                         "attribute_tokens": [],
                         "category_name": category_name,
                         "prev": "",
@@ -1011,6 +1029,8 @@ def main():
     ap.add_argument('--max-frames', type=int, default=None)
     ap.add_argument('--nus-version', choices=['v1.0-trainval','v1.0-test'], default='v1.0-trainval', help='Target nuScenes version folder name')
     ap.add_argument('--meta-root', type=str, default=None, help='Path to meta root containing maps/ and version folder (used for test)')
+    ap.add_argument('--visibility-pkl-name', type=str, default='objects_with_visibility.pkl', help='Filename to read per-timestamp annotations (will fallback to objects.pkl)')
+    ap.add_argument('--keep-invisible', action='store_true', help='If set, keep annotations even when visible_to_drone is False; visibility_token will be 1 for invisible')
     args = ap.parse_args()
 
     run_folder = Path(args.run_folder)
@@ -1018,9 +1038,20 @@ def main():
     channel_map = load_mapping_json(args.channel_map, Path(__file__).parent / 'mappings' / 'channel_map_default.json')
     category_map = load_mapping_json(args.category_map, Path(__file__).parent / 'mappings' / 'category_map_default.json')
 
-    export_run(run_folder, out_root, args.ego_mode, args.fps, args.copy_mode, channel_map, category_map, args.max_frames,
-               nus_version=args.nus_version,
-               meta_root=Path(args.meta_root) if args.meta_root else None)
+    export_run(
+        run_folder,
+        out_root,
+        args.ego_mode,
+        args.fps,
+        args.copy_mode,
+        channel_map,
+        category_map,
+        visibility_pkl_name=args.visibility_pkl_name,
+        keep_invisible=args.keep_invisible,
+        max_frames=args.max_frames,
+        nus_version=args.nus_version,
+        meta_root=Path(args.meta_root) if args.meta_root else None,
+    )
 
 
 if __name__ == '__main__':
