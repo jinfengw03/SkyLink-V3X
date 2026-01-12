@@ -1,2 +1,5 @@
 dataset/
 nuscenes_export/
+__pychache__/
+*.pyc
+data/

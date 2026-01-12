@@ -27,6 +27,7 @@
 2. Param example:
 
 ```
+--run-folder where the timestamp folder lives
 --out-root nuscenes_export/
 --ego-mode drone
 --copy-mode copy
