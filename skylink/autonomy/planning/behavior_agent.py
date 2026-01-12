@@ -131,8 +131,8 @@ class BehaviorAgent(object):
         # Force-enable local planner debug visualization for diagnosis
         # (shows waypoint_buffer in blue and spline debug in green)
         try:
-            self._local_planner.debug = True
-            self._local_planner.debug_trajectory = True
+            self._local_planner.debug = False
+            self._local_planner.debug_trajectory = False
         except Exception:
             pass
 

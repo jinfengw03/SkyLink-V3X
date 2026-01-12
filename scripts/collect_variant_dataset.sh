@@ -191,19 +191,17 @@ try:
         vmin, vmax = vmax, vmin
       speed_ranges_by_id[vid] = (vmin, vmax)
 
-  # If deterministic and no seed provided -> copy exact parameter files
-  if int(os.environ.get('DETERMINISTIC', '0')) == 1 and os.environ.get('SEED', '') == '':
-    # copy base routes and scenario template exactly
+  DETERMINISTIC = int(os.environ.get('DETERMINISTIC', '0')) == 1
+
+  # Deterministic mode: always copy the current XML/template verbatim to ensure edits take effect
+  if DETERMINISTIC:
     import shutil
     shutil.copyfile(str(base_routes), str(out_routes))
     shutil.copyfile(r"${SCENARIO_TEMPLATE}", str(out_yaml))
+    # No random weather or speed injection; use whatever the XML/YAML already contains
     ego_speeds_kmh = None
   else:
-    # Deterministic with seed or non-deterministic: use RNG
-    if int(os.environ.get('DETERMINISTIC', '0')) == 1:
-      rng = random.Random(int(os.environ.get('SEED', '2000')))
-    else:
-      rng = random.Random()
+    rng = random.Random()
 
     weather = sample_weather(rng, allow_night=False, force_night=bool(${NIGHT}))
 
@@ -251,6 +249,11 @@ PY
   CHECKPOINT="${RUN_DIR}/results.json"
   export CHECKPOINT_ENDPOINT="${CHECKPOINT}"
   set -x
+
+  # Record the exact routes file contents used for this run (debug aid)
+  md5sum "${MUTATED_ROUTES}" | tee "${RUN_DIR}/routes.md5"
+  head -n 40 "${MUTATED_ROUTES}" > "${RUN_DIR}/routes_head.txt"
+
   python -m skylink.skylink_v3x \
     --routes "${MUTATED_ROUTES}" \
     --scenarios "${SCENARIOS_JSON}" \

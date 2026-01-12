@@ -138,7 +138,7 @@ class AgentLogger(ABC):
                             save_rgb_image(sensor_name, save_folder, perception_data)
                             id_map = perception_data.get('id_map', None)
                             if id_map is not None:
-                                from skylink_v2x.core.communication_manager.data_logger.utils import save_id_map
+                                from skylink.data_collection.utils import save_id_map
                                 save_id_map(sensor_name, save_folder, id_map)
                         elif perception_data['sensor_type'] == LidarSensor.__name__:
                             save_lidar_points(sensor_name, save_folder, perception_data)

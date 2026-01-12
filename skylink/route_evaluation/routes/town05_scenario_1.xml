@@ -40,7 +40,7 @@
         
         <drones>
             <drone id="1" mode="hover">
-                <waypoint x="-52.146751" y="-0.320872" z="58.599" yaw="-0.230591" pitch="-88.957878" roll="0.000260"/>
+                <waypoint x="-52.146751" y="-0.320872" z="20" yaw="0.0" pitch="0.0" roll="0.0"/>
             </drone>
         </drones>
     <rsus/>

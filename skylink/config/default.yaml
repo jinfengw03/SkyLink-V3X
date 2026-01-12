@@ -23,6 +23,7 @@ world:
 communication:
   data_buffer_size: 10
   clear_frequency: 20
+  log_warmup_frames: 3   # skip first few frames before saving logs to allow actors to settle
   data_logger:
     data_path: /home/jinfengwang/SkyLink-V3X/dataset/
     use_save_path_root: true   # when true, logs will live under the per-run SAVE_PATH instead of the global path

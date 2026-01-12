@@ -11,16 +11,16 @@ sensors:
       # pos: [x, y, z, pitch, yaw, roll]
       # Forward-looking with -45° pitch; slight forward/up offsets to avoid collisions
       pos: [0.2, 0.0, 0.05, -45.0, 0.0, 0.0]
-    - name: "drone_cam_left_tilted"
-      fov: 90.0
-      resolution: [1280, 720]
-      # Right in world is -y in the drone FLU frame, yaw -90
-      pos: [0.0, -0.2, 0.05, -45.0, -90.0, 0.0]
     - name: "drone_cam_right_tilted"
       fov: 90.0
       resolution: [1280, 720]
-      # Left is +y, yaw +90
-      pos: [0.0, 0.2, 0.05, -45.0, 90.0, 0.0]
+      # Right in world is y in the drone FLU frame, yaw 90
+      pos: [0.0, -0.2, 0.05, -45.0, 90.0, 0.0]
+    - name: "drone_cam_left_tilted"
+      fov: 90.0
+      resolution: [1280, 720]
+      # Left is -y, yaw -90
+      pos: [0.0, 0.2, 0.05, -45.0, -90.0, 0.0]
     - name: "drone_cam_back_tilted"
       fov: 90.0
       resolution: [1280, 720]
@@ -46,18 +46,15 @@ sensors:
       dropoff_intensity_limit: 0.0
       dropoff_zero_intensity: 0.0
       noise_stddev: 0.0
-  # semantic_lidar:
-  #   - name: "semantic_lidar"
-  #     pos: [-0.5, 0, 1.6, 0]
-  #     channels: 32
-  #     range: 50
-  #     points_per_second: 100000
-  #     rotation_frequency: 20  # the simulation is 20 fps
-  #     upper_fov: 10.0
-  #     lower_fov: -30.0
-  #     dropoff_general_rate: 0.0
-  #     dropoff_intensity_limit: 1.0
-  #     dropoff_zero_intensity: 0.0
-  #     noise_stddev: 0.0
+  semantic_lidar:
+    - name: "semantic_lidar"
+      pos: [0, 0, -1.4, 0, 0, 0]
+      channels: 64
+      range: 200
+      points_per_second: 600000
+      rotation_frequency: 20  # the simulation is 20 fps
+      upper_fov: -30
+      lower_fov: -90
+      horizontal_fov: 360
 detection: "gt"
 detection_model_config: null

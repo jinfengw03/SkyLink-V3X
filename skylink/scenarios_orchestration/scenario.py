@@ -308,6 +308,8 @@ class Scenario(BasicScenario):
         self._log_start_time = None
         self._log_output_root = None
         self._log_frame_start = None
+        self._log_first_log_frame = None
+        self._log_warmup_frames = 0
         self.data_collector = None
         self.data_logger = None
         self._agent_types = {}
@@ -321,8 +323,13 @@ class Scenario(BasicScenario):
 
         if isinstance(comm_cfg, dict):
             self._record_airv2x = bool(comm_cfg.get("enable_recording", False))
+            self._log_warmup_frames = int(comm_cfg.get("log_warmup_frames", 0) or 0)
         else:
             self._record_airv2x = bool(getattr(comm_cfg, "enable_recording", False))
+            self._log_warmup_frames = int(getattr(comm_cfg, "log_warmup_frames", 0) or 0)
+
+        if self._log_warmup_frames < 0:
+            self._log_warmup_frames = 0
 
         if self._record_airv2x:
             self.data_collector = DataCollector()
@@ -2235,9 +2242,22 @@ class Scenario(BasicScenario):
         world = CarlaDataProvider.get_world()
         snapshot = world.get_snapshot()
         frame_idx = int(snapshot.timestamp.frame)
+
+        # Establish a reference frame on the first tick
         if self._log_frame_start is None:
             self._log_frame_start = frame_idx
-        ts = max(0, frame_idx - self._log_frame_start)
+
+        frames_since_start = max(0, frame_idx - self._log_frame_start)
+
+        # Skip early frames to let actors spawn/settle
+        if frames_since_start < self._log_warmup_frames:
+            return
+
+        # After warmup, reset the zero-point so saved timestamps start at 0
+        if self._log_first_log_frame is None:
+            self._log_first_log_frame = frame_idx
+
+        ts = max(0, frame_idx - self._log_first_log_frame)
 
         for agent_key, mgr in getattr(self, "agent_dict", {}).items():
             get_state = getattr(mgr, "get_state", None)
@@ -2421,6 +2441,29 @@ class Scenario(BasicScenario):
             return carla.Location(x=float(wp_dict['x']), y=float(wp_dict['y']), z=float(wp_dict['z']))
         
         raise ValueError(f"Expecting a dict with keys 'x','y','z' or a carla.Location, got: {wp_dict} with type {type(wp_dict)}")
+
+    def _as_transform(self, wp_dict: dict, align_to_map: bool = False) -> carla.Transform:
+        """Build a Transform from a waypoint dict.
+
+        - If yaw/pitch/roll are present, use them directly (preferred for drones).
+        - Otherwise, optionally align to the road using the map waypoint heading.
+        """
+        loc = self._as_location(wp_dict)
+        has_rot = isinstance(wp_dict, dict) and all(k in wp_dict for k in ('yaw', 'pitch', 'roll'))
+
+        if has_rot:
+            rot = carla.Rotation(
+                yaw=float(wp_dict['yaw']),
+                pitch=float(wp_dict['pitch']),
+                roll=float(wp_dict['roll'])
+            )
+            return carla.Transform(loc, rot)
+
+        if align_to_map:
+            return self._waypoint_to_transform(loc)
+
+        # Fallback: zero rotation
+        return carla.Transform(loc, carla.Rotation())
     
     def _as_list(self, wp_dict: dict) -> List:
         
@@ -2672,7 +2715,7 @@ class Scenario(BasicScenario):
         
         mode = str(drone_spec['mode']).lower()
         assert mode in ('hover', 'patrol', 'escort'), f"Drone mode '{mode}' is not supported."
-        altitude = float(drone_spec.get('altitude', 50))  # meters above ground/vehicle
+        altitude_offset = float(drone_spec.get('altitude', 0.0))  # only used for escort; default 0
         world = CarlaDataProvider.get_world()
 
         # Derive spawn transform
@@ -2688,14 +2731,21 @@ class Scenario(BasicScenario):
         #     spawn_tf = base_tf
         # else:
         # default: spawn on the first provided waypoint
-        wp = None
+        wp_tf = None
         if 'waypoints' in drone_spec and isinstance(drone_spec['waypoints'], list) and len(drone_spec['waypoints']) > 0:
-            wp = self._as_location(drone_spec['waypoints'][0])
-        if wp is None:
+            wp_tf = self._as_transform(drone_spec['waypoints'][0], align_to_map=False)
+        if wp_tf is None:
             raise RuntimeError("Drone spawn requires either 'waypoints'.")
-        spawn_tf = self._waypoint_to_transform(wp)
-        # Raise to altitude if needed
-        spawn_tf.location.z = max(spawn_tf.location.z + altitude, altitude)
+        spawn_tf = wp_tf
+        # For non-escort modes, respect the waypoint Z/height directly (no extra lift)
+        if 'height' in drone_spec:
+            try:
+                spawn_tf.location.z = float(drone_spec['height'])
+            except Exception:
+                spawn_tf.location.z = spawn_tf.location.z
+        # If an explicit altitude offset was provided for escort, apply it (escort not currently enabled)
+        if mode == 'escort':
+            spawn_tf.location.z += altitude_offset
 
         # For now, represent the drone as a CARLA actor (placeholder) and optionally sync with AirSim pose
         bp = world.get_blueprint_library().find('sensor.other.collision')
@@ -2762,6 +2812,18 @@ class Scenario(BasicScenario):
         rsu_spawns = self.config.rsu_spawns if hasattr(config, 'rsu_spawns') else []
         # List[{'waypoints','mode','escort_id'}]
         drone_specs = self.config.drone_specs if hasattr(config, 'drone_specs') else []
+
+        try:
+            if drone_specs:
+                print(f"[Scenario] Using {len(drone_specs)} drone specs from routes.xml")
+                for idx, ds in enumerate(drone_specs[:3]):
+                    w = ds.get('waypoints', [])
+                    first_wp = w[0] if w else None
+                    print(f"  Drone[{idx}] mode={ds.get('mode')} name={ds.get('name')} first_wp={first_wp}")
+            else:
+                print("[Scenario] No drones specified in routes.xml")
+        except Exception:
+            pass
         
 
         type_counters = {'vehicle': 0, 'rsu': 0, 'drone': 0}
